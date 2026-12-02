@@ -1,0 +1,9 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif;
+  line-height: 1.6;
+}
+body { margin: 0; }
+main { max-width: 760px; margin: 0 auto; padding: 2rem 1rem; }
+code, pre { font-family: ui-monospace, Menlo, monospace; }
+pre { overflow-x: auto; padding: 1rem; border-radius: 6px; background: color-mix(in srgb, currentColor 8%, transparent); }
