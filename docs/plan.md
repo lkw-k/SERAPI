@@ -21,9 +21,13 @@
 - 작업
   - 돌다리 프로젝트 파일 삭제, `.gitignore`를 Node + Python용으로 새로 작성
   - `docs/requirements-report.md`, `docs/plan.md`, `spec.md`, `README.md`, `CLAUDE.md` 작성
+  - 프로젝트 세팅: `web/`(Next.js standalone), `gateway/`(uv + FastAPI `/healthz`), 루트 `docker-compose.yml`·`.env.example`
 - 완료 기준
   - [x] main에 돌다리 파일이 남아 있지 않다
   - [x] 문서 5개가 용어·숫자·엔드포인트 기준으로 서로 맞는다 (교차 검증)
+  - [x] `web`: `npm run lint`, `npm run build` 통과 (standalone 36MB)
+  - [x] `gateway`: `uv run pytest`, `uv run ruff check .` 통과
+  - [x] `.env.example`의 환경변수 이름이 spec §9.1 표와 일치
 - 학습 포인트
   - 요구사항(무엇을) → 스펙(어떻게) → 계획(어떤 순서로)을 분리하는 이유
   - "확정"과 "가정"을 구분해 적으면 나중에 바꿀 지점이 보인다
