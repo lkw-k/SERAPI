@@ -154,7 +154,7 @@ WHERE k.key_hash = $1;
   - 요청: `{ "name": "내 과제용" }` — 앞뒤 공백 제거 후 1~50자, 아니면 400
   - 처리 (트랜잭션)
     1. `SELECT id FROM users WHERE id = $1 FOR UPDATE` — 같은 사용자의 동시 발급 직렬화
-    2. 활성 키 수 ≥ `MAX_KEYS_PER_USER` → 409 `{"error": "키는 최대 3개까지 발급할 수 있습니다"}`
+    2. 활성 키 수 ≥ `MAX_KEYS_PER_USER` → 409 `{"error": "키는 최대 N개까지 발급할 수 있습니다"}` (N = `MAX_KEYS_PER_USER`)
     3. 키 생성 → `prefix`, `key_hash`만 INSERT
   - 응답 201: `{ "id", "name", "prefix", "created_at", "key": "gsm-..." }` — **`key`는 이 응답에서만**
 - `DELETE /api/keys/:id`

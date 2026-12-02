@@ -55,14 +55,14 @@
   - 학교 외부 사용자
 
 ## 6. 비기능 요구사항
-- 안정성: 동시 50명이 5분 이상 계속 요청해도 오류 없이 응답 (k6 부하 테스트로 확인)
+- 안정성: 동시 50명이 5분 이상 계속 요청해도 5xx 비율 1% 미만 (k6 부하 테스트로 확인)
 - 보안: 키 원문 비저장(SHA-256 해시만), HTTPS 필수, 도메인 검증은 서버에서
 - 배포 크기
-  - 게이트웨이: 런타임 의존성 FastAPI·httpx·asyncpg·uvicorn만, slim 기반 이미지
+  - 게이트웨이: 런타임 의존성 FastAPI·httpx·asyncpg·uvicorn(uvloop·httptools)만, slim 기반 이미지
   - 웹: Next.js `standalone` 출력, ORM·CSS 프레임워크 미사용
 - 교체 가능성: 모델은 vLLM 실행 옵션과 환경변수만 바꿔 교체 (코드 수정 없음)
 
 ## 7. 확인이 필요한 사항 (진행하며 결정)
 - Postgres 제공자 최종 선택 (Supabase / Neon) — 둘 다 풀러 URL 사용 기준으로 작성
-- GSMSV 중계 도메인 주소 → 확정되면 `GATEWAY_PUBLIC_URL`에 반영
+- GSMSV 중계 도메인 주소 → 확정되면 `NEXT_PUBLIC_GATEWAY_URL`에 반영
 - 학교 서버 GPU 메모리에 따른 vLLM `--max-num-seqs`, 컨텍스트 길이 → 1단계에서 실측
