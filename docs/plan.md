@@ -45,7 +45,7 @@
 
 ## 2단계 — DB 스키마 + 게이트웨이
 - 작업
-  - `db/migrations/0001_init.sql` 작성, 클라우드 Postgres에 적용
+  - `db/migrations/0001_init.sql` 작성, 로컬 Postgres(compose `db`)에 적용
   - `gateway/` FastAPI 프로젝트: 설정, `/healthz`, 키 검증(해시 조회 + TTL 캐시), `/v1/models`, `/v1/chat/completions` 중계, OpenAI 스타일 에러
   - DB에 직접 넣은 테스트 키로 로컬 검증 (vLLM 대신 테스트용 가짜 업스트림 사용 가능)
 - 완료 기준
@@ -80,16 +80,17 @@
 
 ## 4단계 — 연결: 배포 + 처음부터 끝까지 테스트
 - 작업
-  - Vercel 배포 (Root Directory = `web`), 환경변수 등록, 구글 OAuth 리디렉션 URI 등록
-  - 게이트웨이를 학교 서버에 배포 (Docker 또는 uv + systemd), GSMSV HTTPS 중계 연결
+  - 학교 서버에서 `docker compose up -d --build` (web·gateway·db), 환경변수 등록
+  - 구글 OAuth 리디렉션 URI 등록, GSMSV HTTPS 중계 연결 (web 3000, gateway 8000)
   - `/docs` 페이지에 실제 `base_url` 반영
 - 완료 기준
   - [ ] 학교 계정 로그인 → 키 발급 → `/docs`의 curl·Python 예시가 그대로 동작
   - [ ] 웹에서 키 폐기 후 60초 안에 게이트웨이가 403 반환
   - [ ] 게이트웨이는 HTTPS로만 외부에 노출되고, vLLM 포트는 외부에서 닫혀 있다
-  - [ ] 게이트웨이 이미지 크기 기록 (목표 150MB 이하)
+  - [ ] 이미지 크기 기록 (목표: gateway 150MB, web 200MB 이하)
 - 학습 포인트
-  - 서버리스(Vercel)와 상주 서버(게이트웨이)의 차이 → 왜 스트리밍은 상주 서버가 맡는가
+  - 웹과 게이트웨이를 왜 나눴는가 (스트리밍·속도 제한은 비동기 상주 프로세스, 재배포 영향 분리)
+  - Next.js `standalone` 출력과 멀티 스테이지 빌드로 이미지 크기를 줄이는 원리
   - 리버스 프록시(HTTPS 종료)와 SSE 버퍼링 끄기
   - 환경변수로 환경(로컬·배포)을 나누는 법
 

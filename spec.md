@@ -9,24 +9,30 @@
 
 | 구성 요소 | 위치 | 역할 |
 |---|---|---|
-| 웹 (`web/`) | Vercel | 구글 로그인, 키 발급·목록·폐기, 사용법 문서, 사용량 (프론트 페이지 + 백엔드 API 라우트) |
+| 웹 (`web/`) | 학교 서버 | 구글 로그인, 키 발급·목록·폐기, 사용법 문서, 사용량 (프론트 페이지 + 백엔드 API 라우트) |
 | 게이트웨이 (`gateway/`) | 학교 서버 | 키 검증, 속도 제한, vLLM 중계, 사용량 기록 |
 | vLLM | 학교 서버 | 모델 서빙 (OpenAI 호환) **[가정]** |
-| Postgres | 클라우드 (Supabase 또는 Neon) | 사용자·키 해시·사용량. 웹과 게이트웨이가 공유 **[가정]** |
+| Postgres | 학교 서버 (Docker) | 사용자·키 해시·사용량. 웹과 게이트웨이가 공유 **[가정]** |
 
 ```
-[사용자] ─구글 로그인→ [Vercel 웹] ──키 해시 저장──▶ [클라우드 Postgres]
-                                                         ▲ 키 조회(캐시)·사용량 기록
-[사용자 앱] ─Bearer 키→ [학교 서버 게이트웨이(GSMSV HTTPS 중계)] → [vLLM OpenAI 호환 서버]
+            ┌──────────────── 학교 서버 (docker compose, 127.0.0.1 바인딩) ────────────────┐
+[브라우저] ─HTTPS→ GSMSV ─→ [web :3000  Next.js 프론트 + 웹 API] ──키 해시 저장──┐
+                            │                                                 ▼
+[사용자 앱] ─Bearer 키→ GSMSV ─→ [gateway :8000  FastAPI] ─키 조회(캐시)·사용량─▶ [db :5432 Postgres]
+                            │            └──중계──▶ [vLLM :8001  OpenAI 호환]
+            └──────────────────────────────────────────────────────────────────────┘
 ```
 
-- API 호출은 Vercel을 거치지 않는다 (서버리스 실행 시간 제한 → 스트리밍 중계에 불리)
-- 웹과 게이트웨이는 서로 호출하지 않는다. DB만 공유 → 학교 서버에 관리용 API를 열지 않는다
+- 전부 학교 서버 한 대에 docker compose로 배포. 외부 접속은 GSMSV HTTPS 중계 **[가정]**
+- API 호출은 웹을 거치지 않는다
+  - 이유: 긴 스트리밍 중계와 인메모리 속도 제한은 비동기 상주 프로세스 하나가 맡는 게 단순하고 빠르다. 웹을 재배포해도 진행 중인 스트림이 끊기지 않는다
+- 웹과 게이트웨이는 서로 호출하지 않는다. DB만 공유
 
 ## 2. 레포 구조
 ```
 SERAPI/
-├── web/                  # Next.js App Router + Auth.js (Vercel Root Directory = web)
+├── web/                  # Next.js App Router + Auth.js (standalone 빌드)
+│   ├── Dockerfile
 │   ├── auth.ts           # Auth.js 설정 (Google provider, signIn 검증)
 │   ├── lib/              # db.ts(postgres 클라이언트), keys.ts(키 생성·해시), session.ts
 │   └── app/
@@ -52,7 +58,8 @@ SERAPI/
 │   ├── tests/
 │   ├── Dockerfile
 │   └── pyproject.toml
-├── db/migrations/        # 0001_init.sql ...
+├── db/migrations/        # 0001_init.sql ... (db 컨테이너 첫 실행 시 자동 적용)
+├── docker-compose.yml    # web · gateway · db
 ├── loadtest/chat.js      # k6 부하 테스트
 ├── docs/                 # requirements-report.md, plan.md, loadtest.md
 ├── spec.md
@@ -276,24 +283,27 @@ WHERE k.key_hash = $1;
 ### 8.8 배포 크기·성능
 - 런타임 의존성: `fastapi`, `httpx`, `asyncpg`, `uvicorn`, `uvloop`, `httptools` 만 (`uvicorn[standard]`의 watchfiles·websockets 등 제외)
 - Docker: `python:3.12-slim` 멀티 스테이지 (빌드 단계에서 `uv sync --frozen --no-dev`, 실행 단계에는 `.venv`와 `app/`만 복사), 목표 150MB 이하
-- 실행: `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --loop uvloop --http httptools`
+- 실행: `uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --loop uvloop --http httptools`
   - 비동기 I/O라 워커 1개로 동시 스트림 수십 개 처리 (병목은 GPU)
-- DB: asyncpg 풀 (min 1, max 5). 풀러(PgBouncer 트랜잭션 모드) URL이면 `statement_cache_size=0`
+- DB: asyncpg 풀 (min 1, max 5). 같은 서버의 Postgres라 왕복 지연이 작다
 
 ## 9. 보안
 - 키는 SHA-256 해시만 저장, 원문은 발급 응답 1회만. 로그·에러 메시지에 키를 넣지 않는다
 - 도메인 검증은 반드시 서버(`signIn` 콜백)에서
-- HTTPS 필수: 웹은 Vercel, 게이트웨이는 GSMSV HTTPS 중계. 평문 HTTP로 외부 노출 금지, vLLM(8001)은 로컬 전용
+- HTTPS 필수: 웹·게이트웨이 모두 GSMSV HTTPS 중계. 모든 포트는 127.0.0.1에만 바인딩, 평문 HTTP로 외부 노출 금지 (vLLM 8001, Postgres 5432는 중계도 하지 않음)
 - 게이트웨이는 CORS를 허용하지 않는다. `/docs`에 "키는 서버·스크립트에서만 사용, 브라우저 프론트엔드에 넣지 말 것" 안내
 - `.env` 커밋 금지 (`.gitignore`), `.env.example`만 커밋
 
 ### 9.1 환경변수
 | 이름 | 사용처 | 기본값 | 설명 |
 |---|---|---|---|
-| `DATABASE_URL` | web, gateway | — | Postgres 접속 URL (풀러 URL 권장) |
+| `DATABASE_URL` | web, gateway | — | Postgres 접속 URL (compose에서는 `postgres://serapi:<비밀번호>@127.0.0.1:5432/serapi`) |
+| `POSTGRES_PASSWORD` | db | — | Postgres 비밀번호 (compose) |
 | `AUTH_SECRET` | web | — | Auth.js 세션 암호화 키 (`npx auth secret`) |
 | `AUTH_GOOGLE_ID` | web | — | 구글 OAuth 클라이언트 ID |
 | `AUTH_GOOGLE_SECRET` | web | — | 구글 OAuth 클라이언트 시크릿 |
+| `AUTH_URL` | web | — | 웹 외부 주소 (예: `https://<웹 도메인>`), 프록시 뒤라 필요 |
+| `AUTH_TRUST_HOST` | web | `true` | 프록시(GSMSV) 헤더 신뢰 |
 | `ALLOWED_DOMAIN` | web | `gsm.hs.kr` | 로그인 허용 도메인 |
 | `MAX_KEYS_PER_USER` | web | `3` | 1인당 활성 키 수 |
 | `NEXT_PUBLIC_GATEWAY_URL` | web | — | `/docs`에 표시할 base_url (예: `https://<GSMSV 도메인>/v1`) |
@@ -319,16 +329,23 @@ WHERE k.key_hash = $1;
   - 측정: 성공률, p50/p95 전체 지연, p95 첫 토큰 지연(TTFT), 초당 생성 토큰 수
   - 실행: `k6 run -e BASE_URL=https://<GSMSV 도메인>/v1 -e API_KEY=gsm-... loadtest/chat.js`
   - 결과와 조정값은 `docs/loadtest.md`에 기록
-- 배포 크기: 게이트웨이 이미지 150MB 이하, 웹 의존성은 `next`·`react`·`react-dom`·`next-auth`·`postgres`만
+- 배포 크기: 게이트웨이 이미지 150MB 이하, 웹 이미지 200MB 이하, 웹 런타임 의존성은 `next`·`react`·`react-dom`·`next-auth`·`postgres`만
 
-## 11. 배포
-- 웹 (Vercel)
-  - Root Directory = `web`, 환경변수 §9.1 등록
-  - 구글 OAuth 승인된 리디렉션 URI: `https://<웹 도메인>/api/auth/callback/google`
-  - DB 클라이언트는 서버리스 환경을 고려해 풀러 URL + `prepare: false`
-  - `next.config`에 `output: "standalone"` → 필요하면 학교 서버에서도 `node server.js`로 실행 가능 (이 경우 `AUTH_URL` 또는 `AUTH_TRUST_HOST=true` 추가)
-- 게이트웨이 (학교 서버)
-  - `docker build -t serapi-gateway gateway/` → `docker run --env-file gateway/.env -p 127.0.0.1:8000:8000 serapi-gateway`
-  - 또는 `uv sync --no-dev` + systemd
-  - GSMSV가 `https://<GSMSV 도메인>` → `127.0.0.1:8000` 중계, SSE 응답 버퍼링 끄기
-- DB: `db/migrations/*.sql`을 번호 순서대로 적용 (`psql "$DATABASE_URL" -f db/migrations/0001_init.sql`)
+## 11. 배포 (학교 서버, docker compose)
+- 루트 `docker-compose.yml` 하나로 `db`·`web`·`gateway` 실행. vLLM은 compose 밖에서 §8.1 명령으로 따로 실행
+  ```bash
+  cp .env.example .env   # 값 채우기 (§9.1)
+  docker compose up -d --build
+  ```
+- 네트워크: 세 서비스 모두 `network_mode: host` + 127.0.0.1 바인딩 **[가정]**
+  - 게이트웨이가 호스트의 vLLM(`127.0.0.1:8001`)에 바로 붙고, Docker NAT를 거치지 않아 지연이 작다
+  - GSMSV가 다른 머신에서 중계한다면 web·gateway의 바인딩 주소만 바꾼다
+- 이미지
+  - `web`: `node:26-alpine` 멀티 스테이지, `output: "standalone"` 결과물(`.next/standalone`, `.next/static`, `public`)만 복사 → `node server.js`
+  - `gateway`: §8.8
+  - `db`: `postgres:17-alpine`, 데이터는 named volume. `db/migrations/`를 `/docker-entrypoint-initdb.d`에 마운트 → **빈 볼륨 첫 실행 때만** 자동 적용. 이후 마이그레이션은 `psql "$DATABASE_URL" -f db/migrations/000N_*.sql`
+- 외부 접속 (GSMSV HTTPS 중계)
+  - `https://<웹 도메인>` → `127.0.0.1:3000`
+  - `https://<GSMSV 도메인>` → `127.0.0.1:8000` (SSE 응답 버퍼링 끄기)
+- 구글 OAuth 승인된 리디렉션 URI: `https://<웹 도메인>/api/auth/callback/google`
+- 로컬 개발: compose로 `db`만 띄우고 web은 `npm run dev`, gateway는 `uv run uvicorn ...`

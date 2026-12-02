@@ -8,13 +8,14 @@
 ## 구조
 | 경로 | 스택 | 배포 |
 |---|---|---|
-| `web/` | Next.js App Router, Auth.js v5, `postgres` 드라이버, TypeScript | Vercel (Root Directory = `web`) |
+| `web/` | Next.js App Router, Auth.js v5, `postgres` 드라이버, TypeScript 학교 서버 (Docker) |
 | `gateway/` | Python 3.12, FastAPI, httpx, asyncpg, uvicorn(uvloop), uv | 학교 서버 (Docker) |
-| `db/migrations/` | 번호순 SQL (`0001_init.sql` …) | 클라우드 Postgres |
+| `db/migrations/` | 번호순 SQL (`0001_init.sql` …) 학교 서버 Postgres (Docker) |
 | `loadtest/` | k6 | — |
 
 - 웹 ↔ 게이트웨이는 서로 호출하지 않는다. DB만 공유
-- API 호출(`/v1/*`)은 Vercel을 거치지 않는다
+- API 호출(`/v1/*`)은 웹을 거치지 않는다
+- 배포는 루트 `docker-compose.yml` 하나로 web·gateway·db를 띄운다 (vLLM은 compose 밖에서 별도 실행)
 
 ## 명령어
 ```bash
@@ -33,13 +34,16 @@ npm run lint
 npm run build
 npm run dev            # localhost:3000
 
+# 학교 서버 배포 (루트)
+docker compose up -d --build
+
 # db
 psql "$DATABASE_URL" -f db/migrations/0001_init.sql
 
 # 부하 테스트
 k6 run -e BASE_URL=http://localhost:8000/v1 -e API_KEY=gsm-... loadtest/chat.js
 ```
-포트: web 3000, gateway 8000, vLLM 8001 (로컬 전용).
+포트: web 3000, gateway 8000, vLLM 8001, postgres 5432 (모두 127.0.0.1 바인딩).
 
 ## 워크플로우
 1. `docs/plan.md`에서 현재 단계와 완료 기준 확인. **이전 단계 완료 기준이 다 체크되기 전에는 다음 단계로 가지 않는다**

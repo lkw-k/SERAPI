@@ -8,20 +8,25 @@
 
 ## 구조
 ```
-[사용자] ─구글 로그인→ [Vercel 웹] ──키 해시 저장──▶ [클라우드 Postgres]
-                                                         ▲ 키 조회(캐시)·사용량 기록
-[사용자 앱] ─Bearer 키→ [학교 서버 게이트웨이(GSMSV HTTPS 중계)] → [vLLM OpenAI 호환 서버]
+            ┌──────────────── 학교 서버 (docker compose, 127.0.0.1 바인딩) ────────────────┐
+[브라우저] ─HTTPS→ GSMSV ─→ [web :3000  Next.js 프론트 + 웹 API] ──키 해시 저장──┐
+                            │                                                 ▼
+[사용자 앱] ─Bearer 키→ GSMSV ─→ [gateway :8000  FastAPI] ─키 조회(캐시)·사용량─▶ [db :5432 Postgres]
+                            │            └──중계──▶ [vLLM :8001  OpenAI 호환]
+            └──────────────────────────────────────────────────────────────────────┘
 ```
 
 | 경로 | 스택 | 역할 |
 |---|---|---|
-| `web/` | Next.js (App Router), Auth.js, `postgres` | 로그인, 키 발급·목록·폐기, 사용법, 사용량 (Vercel) |
-| `gateway/` | Python 3.12, FastAPI, httpx, asyncpg, uv | 키 검증, 속도 제한, vLLM 중계, 사용량 기록 (학교 서버) |
+| `web/` | Next.js (App Router), Auth.js, `postgres` | 프론트(페이지) + 웹 API: 로그인, 키 발급·목록·폐기, 사용법, 사용량 |
+| `gateway/` | Python 3.12, FastAPI, httpx, asyncpg, uv | 키 검증, 속도 제한, vLLM 중계, 사용량 기록 |
 | `db/migrations/` | SQL | Postgres 스키마 |
+| `docker-compose.yml` | Docker | 학교 서버에서 web·gateway·db 실행 |
 | `loadtest/` | k6 | 동시 50명 × 5분 부하 테스트 |
 | `docs/` | — | 요구사항, 개발 계획, 부하 테스트 결과 |
 
-- API 호출은 Vercel을 거치지 않는다. 사용자 앱이 게이트웨이를 직접 호출한다
+- 모두 학교 서버에 배포한다. 외부 접속은 GSMSV HTTPS 중계
+- API 호출은 웹을 거치지 않는다. 사용자 앱이 게이트웨이를 직접 호출한다
 - 웹과 게이트웨이는 DB만 공유한다 (서로 호출하지 않음)
 
 ## 사용 예시
