@@ -95,8 +95,7 @@ SERAPI/
 
 ## 5. DB 스키마 (`db/migrations/0001_init.sql`)
 ```sql
-CREATE EXTENSION IF NOT EXISTS pgcrypto; -- gen_random_uuid()
-
+-- gen_random_uuid()는 Postgres 13+ 내장 (확장 불필요)
 CREATE TABLE users (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email         text NOT NULL UNIQUE,
