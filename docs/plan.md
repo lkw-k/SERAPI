@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 0 | 레포 전환 + 문서 | Claude | 완료 |
 | 1 | 서빙 확인 (vLLM) | 사용자 | 대기 |
-| 2 | DB 스키마 + 게이트웨이 | Claude | 대기 |
+| 2 | DB 스키마 + 게이트웨이 | Claude | 완료 (가짜 업스트림 기준, 1단계 실측 후 재확인) |
 | 3 | 웹: 로그인 + 키 관리 | Claude | 대기 |
 | 4 | 연결: 배포 + 처음부터 끝까지 테스트 | 사용자 + Claude | 대기 |
 | 5 | 제한·사용량 | Claude | 대기 |
@@ -53,12 +53,12 @@
   - `gateway/` FastAPI 프로젝트: 설정, `/healthz`, 키 검증(해시 조회 + TTL 캐시), `/v1/models`, `/v1/chat/completions` 중계, OpenAI 스타일 에러
   - DB에 직접 넣은 테스트 키로 로컬 검증 (vLLM 대신 테스트용 가짜 업스트림 사용 가능)
 - 완료 기준
-  - [ ] 마이그레이션이 빈 DB에 오류 없이 적용된다
-  - [ ] 키 없음·틀린 키 → 401 `invalid_api_key`, 폐기 키 → 403 `key_revoked`, 차단 사용자 → 403 `user_blocked`
-  - [ ] non-stream / stream 모두 OpenAI Python SDK로 호출된다
-  - [ ] 클라이언트가 `include_usage`를 요청하지 않으면 usage 청크가 전달되지 않는다
-  - [ ] 업스트림 다운 시 502 `upstream_unavailable`
-  - [ ] `uv run pytest`, `uv run ruff check .` 통과
+  - [x] 마이그레이션이 빈 DB에 오류 없이 적용된다
+  - [x] 키 없음·틀린 키 → 401 `invalid_api_key`, 폐기 키 → 403 `key_revoked`, 차단 사용자 → 403 `user_blocked`
+  - [x] non-stream / stream 모두 OpenAI Python SDK로 호출된다
+  - [x] 클라이언트가 `include_usage`를 요청하지 않으면 usage 청크가 전달되지 않는다
+  - [x] 업스트림 다운 시 502 `upstream_unavailable`
+  - [x] `uv run pytest`, `uv run ruff check .` 통과
 - 학습 포인트
   - 키를 해시로 저장하는 이유 (DB 유출 시 원문 노출 방지) / 비밀번호와 달리 bcrypt가 아니라 SHA-256인 이유 (키는 엔트로피가 충분하고, 매 요청 검증이 빨라야 함)
   - TTL 캐시의 트레이드오프: DB 부하 ↓ vs 폐기 반영 지연(최대 60초)
