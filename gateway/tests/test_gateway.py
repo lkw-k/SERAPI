@@ -1,0 +1,189 @@
+"""게이트웨이 2단계 완료 기준 — DB·vLLM 대신 가짜 키 조회와 가짜 업스트림 사용."""
+
+import hashlib
+import json
+
+import httpx
+import openai
+import pytest
+
+from app import auth
+from app.main import app
+
+GOOD, REVOKED, BLOCKED = "gsm-good", "gsm-revoked", "gsm-blocked"
+KEYS = {
+    hashlib.sha256(GOOD.encode()).hexdigest(): auth.Key(1, 1, False, False),
+    hashlib.sha256(REVOKED.encode()).hexdigest(): auth.Key(2, 1, True, False),
+    hashlib.sha256(BLOCKED.encode()).hexdigest(): auth.Key(3, 2, False, True),
+}
+
+COMPLETION = {
+    "id": "c1",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "m",
+    "choices": [
+        {"index": 0, "message": {"role": "assistant", "content": "hi"}, "finish_reason": "stop"}
+    ],
+    "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4},
+}
+
+
+def _chunk(choices, usage=None):
+    c = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "m"}
+    c["choices"] = choices
+    if usage:
+        c["usage"] = usage
+    return "data: " + json.dumps(c) + "\n\n"
+
+
+SSE = (
+    _chunk([{"index": 0, "delta": {"content": "hi"}, "finish_reason": None}])
+    + _chunk([{"index": 0, "delta": {}, "finish_reason": "stop"}])
+    + _chunk([], COMPLETION["usage"])
+    + "data: [DONE]\n\n"
+)
+
+
+class Upstream:
+    """가짜 vLLM. mode: ok | down | 500 | 404"""
+
+    def __init__(self):
+        self.mode = "ok"
+        self.last_body = None
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        if self.mode == "down":
+            raise httpx.ConnectError("down")
+        if self.mode in ("500", "404"):
+            return httpx.Response(int(self.mode), json={"error": {"message": self.mode}})
+        if req.url.path == "/v1/models":
+            return httpx.Response(200, json={"object": "list", "data": [{"id": "m"}]})
+        self.last_body = json.loads(req.content)
+        if self.last_body.get("stream"):
+            return httpx.Response(200, text=SSE, headers={"content-type": "text/event-stream"})
+        return httpx.Response(200, json=COMPLETION)
+
+
+@pytest.fixture
+def upstream(monkeypatch):
+    calls = []
+
+    async def fake_fetch(_pool, key_hash):
+        calls.append(key_hash)
+        return KEYS.get(key_hash)
+
+    monkeypatch.setattr(auth, "fetch_key", fake_fetch)
+    auth._cache.clear()
+    up = Upstream()
+    up.fetch_calls = calls
+    app.state.pool = None
+    app.state.http = httpx.AsyncClient(base_url="http://vllm/v1", transport=httpx.MockTransport(up))
+    return up
+
+
+def _client(key=None):
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    transport = httpx.ASGITransport(app=app)
+    return httpx.AsyncClient(transport=transport, base_url="http://test", headers=headers)
+
+
+def _sdk(key=GOOD):
+    return openai.AsyncOpenAI(
+        api_key=key, base_url="http://test/v1", http_client=_client(), max_retries=0
+    )
+
+
+async def test_healthz(upstream):
+    async with _client() as c:
+        assert (await c.get("/healthz")).json() == {"status": "ok", "upstream": "ok"}
+        upstream.mode = "down"
+        r = await c.get("/healthz")
+    assert r.status_code == 200 and r.json()["upstream"] == "down"
+
+
+@pytest.mark.parametrize(
+    "key,status,code",
+    [
+        (None, 401, "invalid_api_key"),
+        ("gsm-wrong", 401, "invalid_api_key"),
+        (REVOKED, 403, "key_revoked"),
+        (BLOCKED, 403, "user_blocked"),
+    ],
+)
+async def test_auth_errors(upstream, key, status, code):
+    async with _client(key) as c:
+        r = await c.post("/v1/chat/completions", json={"model": "m", "messages": []})
+    assert r.status_code == status
+    assert r.json()["error"]["code"] == code
+
+
+async def test_non_bearer_scheme(upstream):
+    async with _client() as c:
+        r = await c.get("/v1/models", headers={"Authorization": f"Basic {GOOD}"})
+    assert r.status_code == 401
+
+
+async def test_key_cache_hits_db_once(upstream):
+    async with _client("gsm-wrong") as c:
+        await c.get("/v1/models")
+        await c.get("/v1/models")
+    assert len(upstream.fetch_calls) == 1  # 없는 키도 캐시
+
+
+async def test_models(upstream):
+    models = await _sdk().models.list()
+    assert [m.id for m in models.data] == ["m"]
+
+
+async def test_non_stream_sdk(upstream):
+    r = await _sdk().chat.completions.create(model="m", messages=[{"role": "user", "content": "x"}])
+    assert r.choices[0].message.content == "hi"
+    assert r.usage.total_tokens == 4
+
+
+async def test_stream_hides_usage_unless_requested(upstream):
+    stream = await _sdk().chat.completions.create(
+        model="m", messages=[{"role": "user", "content": "x"}], stream=True
+    )
+    chunks = [c async for c in stream]
+    assert upstream.last_body["stream_options"] == {"include_usage": True}
+    assert "".join(c.choices[0].delta.content or "" for c in chunks) == "hi"
+    assert all(c.choices for c in chunks)  # usage 전용 청크 없음
+
+
+async def test_stream_includes_usage_when_requested(upstream):
+    stream = await _sdk().chat.completions.create(
+        model="m",
+        messages=[{"role": "user", "content": "x"}],
+        stream=True,
+        stream_options={"include_usage": True},
+    )
+    chunks = [c async for c in stream]
+    assert chunks[-1].choices == [] and chunks[-1].usage.total_tokens == 4
+
+
+async def test_body_not_object(upstream):
+    async with _client(GOOD) as c:
+        r1 = await c.post("/v1/chat/completions", content=b"[1]")
+        r2 = await c.post("/v1/chat/completions", content=b"not json")
+    assert r1.status_code == r2.status_code == 400
+    assert r1.json()["error"]["type"] == "invalid_request_error"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("mode", ["down", "500"])
+async def test_upstream_unavailable(upstream, mode, stream):
+    upstream.mode = mode
+    async with _client(GOOD) as c:
+        r = await c.post("/v1/chat/completions", json={"model": "m", "stream": stream})
+    assert r.status_code == 502
+    assert r.json()["error"]["code"] == "upstream_unavailable"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_upstream_4xx_passthrough(upstream, stream):
+    upstream.mode = "404"
+    async with _client(GOOD) as c:
+        r = await c.post("/v1/chat/completions", json={"model": "x", "stream": stream})
+    assert r.status_code == 404 and r.json() == {"error": {"message": "404"}}
