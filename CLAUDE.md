@@ -31,6 +31,7 @@ docker build -t serapi-gateway .
 cd web
 npm install
 npm run lint
+npm test               # node --test (lib/*.test.ts)
 npm run build
 npm run dev            # localhost:3000
 
