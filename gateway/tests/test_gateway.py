@@ -56,7 +56,8 @@ class Upstream:
         if self.mode == "down":
             raise httpx.ConnectError("down")
         if self.mode.isdigit():
-            return httpx.Response(int(self.mode), json={"error": {"message": self.mode}})
+            h = {"Retry-After": "7"} if self.mode == "429" else {}
+            return httpx.Response(int(self.mode), json={"error": {"message": self.mode}}, headers=h)
         if self.mode == "badsse":
             body = 'data: {"usage": broken\n\n' + SSE
             return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
@@ -236,3 +237,23 @@ async def test_405_openai_format(upstream):
     async with _client(GOOD) as c:
         r = await c.get("/v1/chat/completions")
     assert r.status_code == 405 and r.json()["error"]["code"] == "method_not_allowed"
+
+
+async def test_body_too_large_413(upstream, monkeypatch):
+    monkeypatch.setattr("app.proxy.MAX_BODY_BYTES", 100)
+    async with _client(GOOD) as c:
+        r = await c.post("/v1/chat/completions", json={"model": "m", "x": "a" * 200})
+    assert r.status_code == 413 and r.json()["error"]["code"] == "request_too_large"
+
+
+async def test_deep_nesting_400(upstream):
+    async with _client(GOOD) as c:
+        r = await c.post("/v1/chat/completions", content=b"[" * 100_000)
+    assert r.status_code == 400
+
+
+async def test_upstream_429_keeps_retry_after(upstream):
+    upstream.mode = "429"
+    async with _client(GOOD) as c:
+        r = await c.post("/v1/chat/completions", json={"model": "m"})
+    assert r.status_code == 429 and r.headers["retry-after"] == "7"
