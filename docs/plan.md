@@ -105,10 +105,10 @@
   - 게이트웨이: `usage_logs` 비동기 배치 기록, `last_used_at` 갱신
   - 웹: `GET /api/usage`, `/usage` 페이지
 - 완료 기준
-  - [ ] 분당 21번째 요청 → 429 `rate_limited` + `Retry-After`
-  - [ ] 같은 키로 3번째 동시 요청 → 429 `rate_limited`
-  - [ ] 전체 상한 초과 후 대기 10초 초과 → 503 `over_capacity`
-  - [ ] 스트림·논스트림 모두 토큰 수가 `usage_logs`에 기록된다
+  - [x] 분당 21번째 요청 → 429 `rate_limited` + `Retry-After`
+  - [x] 같은 키로 3번째 동시 요청 → 429 `rate_limited`
+  - [x] 전체 상한 초과 후 대기 10초 초과 → 503 `over_capacity`
+  - [x] 스트림·논스트림 모두 토큰 수가 `usage_logs`에 기록된다
   - [ ] `/usage`에서 최근 7일 일별 요청·토큰이 보인다
 - 학습 포인트
   - 토큰 버킷 알고리즘 (용량, 보충 속도, `Retry-After` 계산)
