@@ -188,6 +188,7 @@ WHERE k.key_hash = $1;
 |---|---|---|
 | `/` | 불필요 | 로그인 카드: 서비스 소개 + "GitHub로 로그인" 버튼 (로그인 상태면 `/keys`로 리디렉션). 로그아웃은 상단 내비 |
 | `/keys` | 필요 | 키 목록(이름·접두사·생성일·마지막 사용), 발급 폼, 발급 모달 → 원문 1회 표시 + 복사(키 이름을 주석으로 함께: `# SERAPI 키 이름: <이름>` + `SERAPI_API_KEY=<키>`), 폐기 버튼(확인 모달 후), 빠른 시작 코드(curl·Python·JS, 방금 발급한 키는 메모리에서만 채움) |
+| `/chat` | 필요 | 채팅 (옛 llama-server `gpu-chat` 화면을 옮김): 브라우저가 학생 키로 게이트웨이 `/v1/chat/completions`를 stream 호출. 키는 입력하거나 방금 발급한 키를 `sessionStorage`(탭을 닫으면 사라짐)에서 가져온다. 생각(thinking) 켜기/끄기(`chat_template_kwargs.enable_thinking`), 생각 내용 접어서 표시, 중지, 새 대화, 지연·토큰 표시 |
 | `/docs` | 불필요 | `base_url`, 모델 이름, curl·Python(stream)·JavaScript `openai` SDK 예시, 제한값(+ reasoning 토큰 때문에 `max_tokens`를 넉넉히), 에러 코드 표, "브라우저 프론트엔드에 키를 넣지 말 것" 안내 |
 | `/usage` | 필요 | 최근 7일 일별 요청·토큰 표, 키별 합계 |
 | `/denied` | 불필요 | 로그인 거부 안내 (GitHub에 인증된 `@gsm.hs.kr` 이메일 필요 + 추가 방법 / 차단된 계정) |
@@ -279,6 +280,10 @@ WHERE k.key_hash = $1;
 - 업스트림 4xx의 `Retry-After` 헤더는 그대로 전달
 - 업스트림 연결 실패·타임아웃·디코딩 오류·2xx/4xx 외 응답(3xx·5xx) → 502 `upstream_unavailable` (스트림 시작 후 실패는 스트림 종료로 처리하고 502로 기록)
 
+### 8.5.1 CORS (사용자 결정 2026-12-08, `/chat` 때문)
+- 웹 `/chat`은 브라우저가 게이트웨이를 직접 호출한다 (웹은 중계하지 않음 — 사용량·속도 제한이 그대로 적용)
+- `CORS_ORIGINS`(쉼표 구분, 기본 빈 값 = 끔)에 있는 출처만 허용. 메서드 GET·POST, 헤더 `Authorization`·`Content-Type`, `Retry-After` 노출. 쿠키는 쓰지 않는다
+
 ### 8.6 사용량 기록
 - 요청이 끝나면 `asyncio.Queue`에 기록 → 백그라운드 작업이 `USAGE_FLUSH_INTERVAL_S`(기본 2초)마다 또는 `USAGE_BATCH_MAX`(기본 500)개가 차면 배치 저장
   - `usage_logs` 다중 INSERT (`executemany` / `copy_records_to_table`)
@@ -347,6 +352,7 @@ WHERE k.key_hash = $1;
 | `GLOBAL_QUEUE_TIMEOUT_S` | gateway | `10` | 전체 상한 대기 시간 |
 | `USAGE_FLUSH_INTERVAL_S` | gateway | `2` | 사용량 배치 저장 주기 |
 | `USAGE_BATCH_MAX` | gateway | `500` | 사용량 배치 최대 크기 |
+| `CORS_ORIGINS` | gateway | (빈 값) | 게이트웨이를 브라우저에서 부를 수 있는 웹 출처, 쉼표 구분 (예: `https://<웹 도메인>`) |
 
 ## 10. 비기능 요구사항
 - 안정성 목표: **동시 50명이 5분 이상 계속 요청해도 안정적**
