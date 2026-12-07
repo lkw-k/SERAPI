@@ -93,7 +93,10 @@ def _reject_constant(name: str):
 Recorder = Callable[..., None]
 
 
-async def chat_completions(request: Request, record: Recorder) -> Response:
+async def chat_completions(
+    request: Request, record: Recorder, release: Callable[[], None] = lambda: None
+) -> Response:
+    """stream 응답이면 release는 스트림이 끝난 뒤 여기서 호출한다 (non-stream은 호출한 쪽 책임)"""
     try:
         body = json.loads(await _read_body(request), parse_constant=_reject_constant)
     except (ValueError, RecursionError):
@@ -165,6 +168,7 @@ async def chat_completions(request: Request, record: Recorder) -> Response:
     async def finish():
         # 끊김 시 relay()의 finally가 안 돌 수 있어 여기서도 닫는다 (aclose 중복 호출 안전)
         await r.aclose()
+        release()  # 속도 제한 슬롯 반환 (spec §8.4)
         record(state["status"], model, state["usage"])
 
     return StreamingResponse(

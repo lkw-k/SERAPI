@@ -5,12 +5,14 @@ from typing import Annotated
 import asyncpg
 import httpx
 from fastapi import Depends, FastAPI, Request, Response
+from fastapi.responses import StreamingResponse
 from starlette.exceptions import HTTPException
 
 from app import proxy
 from app.auth import Key, require_key
 from app.config import settings
 from app.errors import APIError, api_error_handler, http_error_handler
+from app.limits import Limiter
 from app.usage import Record, UsageWriter
 
 
@@ -26,6 +28,12 @@ async def lifespan(app: FastAPI):
         app.state.pool, settings.usage_flush_interval_s, settings.usage_batch_max
     )
     app.state.usage.start()
+    app.state.limiter = Limiter(
+        settings.rate_limit_rpm,
+        settings.key_max_concurrency,
+        settings.global_max_concurrency,
+        settings.global_queue_timeout_s,
+    )
     try:
         yield
     finally:
@@ -75,8 +83,16 @@ async def chat_completions(request: Request, key: Annotated[Key, Depends(require
             )
         )
 
+    handed_off = False  # stream이면 슬롯 반환을 스트림 종료 시점으로 넘긴다
+    release = lambda: None  # noqa: E731
     try:
-        return await proxy.chat_completions(request, record)
+        release = await request.app.state.limiter.acquire(key.id)
+        resp = await proxy.chat_completions(request, record, release)
+        handed_off = isinstance(resp, StreamingResponse)
+        return resp
     except APIError as e:
-        record(e.status)  # 인증 통과 후 실패(400·413·502 등)도 기록 (spec §8.6)
+        record(e.status)  # 인증 통과 후 실패(400·413·429·502·503 등)도 기록 (spec §8.6)
         raise
+    finally:
+        if not handed_off:
+            release()
