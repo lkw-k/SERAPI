@@ -13,29 +13,52 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  async function issue(e: React.FormEvent) {
-    e.preventDefault();
+  /** 실패·JSON 아닌 응답(프록시 502 HTML 등)에도 버튼이 잠기지 않게 한 곳에서 처리 */
+  async function call(url: string, init: RequestInit): Promise<{ key?: string } | null> {
     setBusy(true);
     setError(null);
-    const res = await fetch("/api/keys", {
+    try {
+      const res = await fetch(url, init);
+      const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? `요청에 실패했습니다 (${res.status})`);
+        return null;
+      }
+      return data;
+    } catch {
+      setError("서버에 연결할 수 없습니다");
+      return null;
+    } finally {
+      setBusy(false);
+      router.refresh();
+    }
+  }
+
+  async function issue(e: React.FormEvent) {
+    e.preventDefault();
+    const data = await call("/api/keys", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name }),
     });
-    const data = await res.json();
-    setBusy(false);
-    if (!res.ok) return setError(data.error);
+    if (!data?.key) return;
     setIssued(data.key);
     setCopied(false);
     setName("");
-    router.refresh();
   }
 
   async function revoke(k: Key) {
     if (!confirm(`"${k.name}" 키를 폐기할까요? 이 키를 쓰는 코드는 1분 안에 동작을 멈춥니다.`)) return;
-    const res = await fetch(`/api/keys/${k.id}`, { method: "DELETE" });
-    if (!res.ok) setError((await res.json()).error);
-    router.refresh();
+    await call(`/api/keys/${k.id}`, { method: "DELETE" });
+  }
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      setError("복사하지 못했습니다. 키를 직접 선택해 복사하세요.");
+    }
   }
 
   return (
@@ -46,14 +69,7 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
             <strong>이 키는 지금만 보입니다.</strong> 안전한 곳에 복사해 두세요.
           </p>
           <pre>{issued}</pre>
-          <button
-            onClick={async () => {
-              await navigator.clipboard.writeText(issued);
-              setCopied(true);
-            }}
-          >
-            {copied ? "복사됨" : "복사"}
-          </button>{" "}
+          <button onClick={() => copy(issued)}>{copied ? "복사됨" : "복사"}</button>{" "}
           <button onClick={() => setIssued(null)}>닫기</button>
         </section>
       )}
@@ -79,7 +95,9 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
               <th>접두사</th>
               <th>생성</th>
               <th>마지막 사용</th>
-              <th />
+              <th>
+                <span className="sr-only">작업</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -92,7 +110,9 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
                 <td>{k.created}</td>
                 <td>{k.lastUsed}</td>
                 <td>
-                  <button onClick={() => revoke(k)}>폐기</button>
+                  <button onClick={() => revoke(k)} disabled={busy} aria-label={`${k.name} 폐기`}>
+                    폐기
+                  </button>
                 </td>
               </tr>
             ))}
