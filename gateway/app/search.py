@@ -88,11 +88,17 @@ async def apply(http: httpx.AsyncClient, body: dict) -> dict[str, str]:
     messages = body.get("messages")
     q = _query(messages)
     results = await _search(http, q) if q else []
-    top = results[: settings.web_fetch_pages]
-    pages = await asyncio.gather(*(reader.read(http, r["url"]) for r in top))
-    for r, page in zip(top, pages, strict=True):
-        if len(page) > len(r["content"]):
-            r["content"] = page  # 본문을 읽었으면 요약 대신 본문
+    # 모두 동시에 읽고 읽힌 것 중 앞 WEB_FETCH_PAGES개만 본문으로 (막히면 다음 결과가 대신)
+    pages = (
+        await asyncio.gather(*(reader.read(http, r["url"]) for r in results))
+        if settings.web_fetch_pages
+        else []
+    )
+    used = 0
+    for r, page in zip(results, pages, strict=False):
+        if used < settings.web_fetch_pages and len(page) > len(r["content"]):
+            r["content"] = page
+            used += 1
     text = _system_text(results, datetime.now(SEOUL))
     if isinstance(messages, list):
         first = messages[0] if messages else None
