@@ -34,8 +34,9 @@ services:
     image: searxng/searxng:latest
     network_mode: host
     environment:
-      SEARXNG_BIND_ADDRESS: 127.0.0.1
-      SEARXNG_PORT: "8888"
+      # 이미지가 granian으로 돌아서 SEARXNG_BIND_ADDRESS는 안 먹는다 → GRANIAN_*로 지정
+      GRANIAN_HOST: 127.0.0.1
+      GRANIAN_PORT: "8888"
       SEARXNG_SECRET: ${SEARXNG_SECRET:?SEARXNG_SECRET 필요 (openssl rand -hex 32)}
     volumes:
       - ./searxng/settings.yml:/etc/searxng/settings.yml:ro

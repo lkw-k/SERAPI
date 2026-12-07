@@ -296,7 +296,7 @@ WHERE k.key_hash = $1;
 
 ### 8.5.2 웹 검색 (사용자 결정 2026-12-08: 최신 정보)
 - `POST /v1/chat/completions` 본문의 확장 필드 `"web_search": true` → 게이트웨이가 검색 결과를 붙여서 업스트림에 보낸다. 필드는 업스트림에 넘기기 전에 뺀다. `false`·없음이면 기존과 같다. bool이 아니면 400 `invalid_request`
-- 검색 엔진: 자체 호스팅 SearXNG (compose 서비스, 127.0.0.1:8888, API 키·가입 불필요). `SEARXNG_URL`이 비어 있으면 400 `web_search_unavailable`
+- 검색 엔진: 자체 호스팅 SearXNG (compose 서비스, 127.0.0.1:8888 — 이미지가 granian이라 `GRANIAN_HOST`·`GRANIAN_PORT`로 지정, API 키·가입 불필요). `SEARXNG_URL`이 비어 있으면 400 `web_search_unavailable`
 - 검색어: 마지막 `user` 메시지의 텍스트(문자열 또는 `type: "text"` 파트), 앞 200자
 - `GET {SEARXNG_URL}/search?q=…&format=json`, 제한 시간 `WEB_SEARCH_TIMEOUT_S`(기본 5초), 상위 `WEB_SEARCH_RESULTS`(기본 5)개의 제목·URL·요약(300자)
 - 시스템 메시지로 넣는다: 현재 날짜·시각(Asia/Seoul) + 검색 결과 번호 목록 + "결과를 쓴 문장 끝에 [번호], 결과에 없는 건 추측하지 말 것". 첫 메시지가 문자열 `system`이면 그 뒤에 이어 붙이고, 아니면 맨 앞에 새로 넣는다 (템플릿이 system을 맨 앞 1개만 받는 모델 대비)
