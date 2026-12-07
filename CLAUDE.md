@@ -1,6 +1,6 @@
 # SERAPI — 학교 LLM API 키 발급 서비스
 
-학교 구글 계정으로 API 키를 발급받아 학교 서버의 Gemma 4 26B를 OpenAI 호환 API로 호출하는 서비스. 목적은 **구현 방식 학습**.
+GitHub 로그인(학교 이메일 인증 계정)으로 API 키를 발급받아 학교 서버의 Gemma 4 26B를 OpenAI 호환 API로 호출하는 서비스. 목적은 **구현 방식 학습**.
 
 - 무엇을: `docs/requirements-report.md` / 어떻게: `spec.md` (구현의 기준) / 어떤 순서로: `docs/plan.md`
 - 스펙과 코드가 다르면 스펙이 기준이다. 스펙을 바꿔야 하면 **스펙을 먼저 고치고** 같은 커밋 또는 직전 커밋에 반영한다
@@ -66,7 +66,7 @@ k6 run -e BASE_URL=http://localhost:8000/v1 -e API_KEY=gsm-... loadtest/chat.js
 
 ## 도메인 규칙 (위반 금지)
 1. **키 원문 비저장**: DB에는 SHA-256 hex(`key_hash`)와 앞 8자(`prefix`)만. 원문은 `POST /api/keys` 응답 1회. 로그·에러에 키를 남기지 않는다
-2. **도메인 검증은 서버에서**: `signIn` 콜백에서 `hd`·`email_verified`·이메일 끝(`@gsm.hs.kr`) 셋 다 확인. `hd` 파라미터만 믿지 않는다
+2. **학교 이메일 검증은 서버에서**: `signIn` 콜백에서 GitHub `/user/emails`를 조회해 `verified`이고 `@gsm.hs.kr`로 끝나는 이메일이 있어야 통과. GitHub 공개 프로필 이메일은 믿지 않는다
 3. **소유권**: 웹 API는 항상 `user_id = 세션 사용자`로 조건을 건다. 남의 리소스는 404
 4. **에러 형식**: 게이트웨이는 spec §8.7의 OpenAI 스타일 JSON과 `code`만 사용
 5. **제한값은 환경변수**: 코드에 숫자를 박지 않는다 (spec §9.1 기본값)
