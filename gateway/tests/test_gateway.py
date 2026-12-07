@@ -87,6 +87,9 @@ def upstream(monkeypatch):
     app.state.pool = None
     up.records = []
     app.state.usage = type("FakeUsage", (), {"record": staticmethod(up.records.append)})()
+    from app.limits import Limiter
+
+    app.state.limiter = Limiter(1000, 100, 100, 1)
     app.state.http = httpx.AsyncClient(base_url="http://vllm/v1", transport=httpx.MockTransport(up))
     return up
 
@@ -325,3 +328,65 @@ async def test_usage_writer_flushes_pending_batch_on_close():
     await asyncio.sleep(0.01)  # 첫 기록은 _run이 꺼내 모으는 중
     await w.close()
     assert len(pool.rows) == 3 and pool.touched == ["k"]
+
+
+async def test_limiter_token_bucket_and_retry_after():
+    from app.errors import APIError
+    from app.limits import Limiter
+
+    lim = Limiter(rpm=2, key_concurrency=10, global_concurrency=10, queue_timeout_s=1)
+    (await lim.acquire("k"))()
+    (await lim.acquire("k"))()
+    with pytest.raises(APIError) as e:
+        await lim.acquire("k")
+    assert e.value.status == 429 and e.value.headers["Retry-After"] == "30"
+    (await lim.acquire("other"))()  # 키마다 따로
+
+
+async def test_limiter_key_concurrency_and_release_once():
+    from app.errors import APIError
+    from app.limits import Limiter
+
+    lim = Limiter(rpm=100, key_concurrency=2, global_concurrency=10, queue_timeout_s=1)
+    r1 = await lim.acquire("k")
+    await lim.acquire("k")
+    with pytest.raises(APIError) as e:
+        await lim.acquire("k")
+    assert e.value.status == 429 and e.value.headers["Retry-After"] == "1"
+    r1()
+    r1()  # 중복 호출해도 한 번만 반환
+    await lim.acquire("k")
+    assert lim.active["k"] == 2
+
+
+async def test_limiter_global_queue_timeout_503():
+    from app.errors import APIError
+    from app.limits import Limiter
+
+    lim = Limiter(rpm=100, key_concurrency=10, global_concurrency=1, queue_timeout_s=0.05)
+    await lim.acquire("a")
+    with pytest.raises(APIError) as e:
+        await lim.acquire("b")
+    assert e.value.status == 503 and e.value.code == "over_capacity"
+    assert "b" not in lim.active  # 실패하면 카운트도 되돌린다
+
+
+async def test_rate_limit_through_api_releases_after_stream(upstream):
+    from app.limits import Limiter
+
+    app.state.limiter = Limiter(
+        rpm=1000, key_concurrency=1, global_concurrency=10, queue_timeout_s=1
+    )
+    for _ in range(3):  # 동시성 1이어도 순차 요청은 슬롯이 반환돼 계속 통과
+        stream = await _sdk().chat.completions.create(
+            model="m", messages=[{"role": "user", "content": "x"}], stream=True
+        )
+        [c async for c in stream]
+        await _sdk().chat.completions.create(model="m", messages=[{"role": "user", "content": "x"}])
+    assert app.state.limiter.active == {}
+    app.state.limiter = Limiter(rpm=1, key_concurrency=5, global_concurrency=10, queue_timeout_s=1)
+    async with _client(GOOD) as c:
+        await c.post("/v1/chat/completions", json={"model": "m"})
+        r = await c.post("/v1/chat/completions", json={"model": "m"})
+    assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limited"
+    assert r.headers["retry-after"] == "60" and upstream.records[-1].status == 429
