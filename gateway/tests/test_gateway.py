@@ -11,11 +11,12 @@ import pytest
 from app import auth
 from app.main import app
 
-GOOD, REVOKED, BLOCKED = "gsm-good", "gsm-revoked", "gsm-blocked"
+GOOD, REVOKED, BLOCKED, OFF = "gsm-good", "gsm-revoked", "gsm-blocked", "gsm-off"
 KEYS = {
     hashlib.sha256(GOOD.encode()).hexdigest(): auth.Key(1, 1, False, False),
     hashlib.sha256(REVOKED.encode()).hexdigest(): auth.Key(2, 1, True, False),
     hashlib.sha256(BLOCKED.encode()).hexdigest(): auth.Key(3, 2, False, True),
+    hashlib.sha256(OFF.encode()).hexdigest(): auth.Key(4, 1, False, False, True),
 }
 
 COMPLETION = {
@@ -120,6 +121,7 @@ async def test_healthz(upstream):
         (None, 401, "invalid_api_key"),
         ("gsm-wrong", 401, "invalid_api_key"),
         (REVOKED, 403, "key_revoked"),
+        (OFF, 403, "key_disabled"),
         (BLOCKED, 403, "user_blocked"),
     ],
 )
