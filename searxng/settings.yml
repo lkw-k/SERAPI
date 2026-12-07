@@ -7,6 +7,18 @@ search:
   formats:
     - html
     - json
+engines:
+  # 한 엔진이 CAPTCHA로 막혀도 결과가 나오게 여러 개를 켠다 (spec §8.5.2)
+  - name: naver
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: google
+    disabled: false
+  - name: yahoo
+    disabled: false
 server:
   # secret_key는 compose의 SEARXNG_SECRET 환경변수가 덮어쓴다
   secret_key: "change-me-overridden-by-env"
