@@ -5,6 +5,7 @@ import json
 import httpx
 from fastapi import Request, Response
 from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 
 from app.config import settings
 from app.errors import APIError, upstream_unavailable
@@ -18,9 +19,13 @@ def upstream_headers() -> dict[str, str]:
     return {}
 
 
+def _is_ok(r: httpx.Response) -> bool:
+    return 200 <= r.status_code < 300
+
+
 def _passthrough_error(r: httpx.Response) -> Response:
-    """업스트림 4xx는 그대로 전달, 5xx는 502."""
-    if r.status_code >= 500:
+    """업스트림 4xx는 그대로 전달. 401·403(게이트웨이↔vLLM 설정 오류)·3xx·5xx는 502 (spec §8.2)"""
+    if not 400 <= r.status_code < 500 or r.status_code in (401, 403):
         raise upstream_unavailable()
     return Response(r.content, r.status_code, media_type=r.headers.get("content-type"))
 
@@ -28,9 +33,9 @@ def _passthrough_error(r: httpx.Response) -> Response:
 async def forward_get(request: Request, path: str) -> Response:
     try:
         r = await request.app.state.http.get(path, headers=upstream_headers())
-    except httpx.TransportError as e:
+    except httpx.HTTPError as e:
         raise upstream_unavailable() from e
-    if r.status_code >= 400:
+    if not _is_ok(r):
         return _passthrough_error(r)
     return Response(r.content, r.status_code, media_type=r.headers.get("content-type"))
 
@@ -38,25 +43,38 @@ async def forward_get(request: Request, path: str) -> Response:
 def _is_usage_only(line: str) -> bool:
     if '"usage"' not in line or not line.startswith("data: {"):
         return False
-    chunk = json.loads(line[6:])
+    try:
+        chunk = json.loads(line[6:])
+    except ValueError:
+        return False  # 깨진 줄은 판단하지 않고 그대로 전달
+    if not isinstance(chunk, dict):
+        return False
     return chunk.get("choices") == [] and bool(chunk.get("usage"))
+
+
+def _reject_constant(name: str):
+    raise ValueError(
+        f"{name} is not valid JSON"
+    )  # httpx가 NaN·Infinity를 직렬화하지 못해 500이 난다
 
 
 async def chat_completions(request: Request) -> Response:
     try:
-        body = await request.json()
+        body = json.loads(await request.body(), parse_constant=_reject_constant)
     except ValueError:
         body = None
     if not isinstance(body, dict):
         raise APIError(400, "invalid_request", "Request body must be a JSON object.")
+    if not isinstance(body.get("stream", False), bool):
+        raise APIError(400, "invalid_request", "'stream' must be a boolean.")
 
     http: httpx.AsyncClient = request.app.state.http
     if body.get("stream") is not True:
         try:
             r = await http.post("/chat/completions", json=body, headers=upstream_headers())
-        except httpx.TransportError as e:
+        except httpx.HTTPError as e:
             raise upstream_unavailable() from e
-        if r.status_code >= 400:
+        if not _is_ok(r):
             return _passthrough_error(r)
         return Response(r.content, r.status_code, media_type="application/json")
 
@@ -68,25 +86,32 @@ async def chat_completions(request: Request) -> Response:
     req = http.build_request("POST", "/chat/completions", json=body, headers=upstream_headers())
     try:
         r = await http.send(req, stream=True)
-    except httpx.TransportError as e:
+    except httpx.HTTPError as e:
         raise upstream_unavailable() from e
-    if r.status_code >= 400:
+    if not _is_ok(r):
         try:
             await r.aread()
+        except httpx.HTTPError as e:
+            raise upstream_unavailable() from e
         finally:
             await r.aclose()
         return _passthrough_error(r)
 
     async def relay():
-        # 클라이언트가 끊으면 이 제너레이터가 취소되고 finally에서 업스트림을 닫는다
         try:
             async for line in r.aiter_lines():
                 if not want_usage and _is_usage_only(line):
                     continue
                 yield line + "\n"
-        except httpx.TransportError:
+        except httpx.HTTPError:
             pass  # 스트림 시작 후 실패는 스트림 종료로 처리 (spec §8.5)
         finally:
             await r.aclose()
 
-    return StreamingResponse(relay(), media_type="text/event-stream", headers=SSE_HEADERS)
+    # 끊김 시 relay()의 finally가 안 돌 수 있어 background로도 닫는다 (aclose 중복 호출 안전)
+    return StreamingResponse(
+        relay(),
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
+        background=BackgroundTask(r.aclose),
+    )
