@@ -1,39 +1,44 @@
 import Link from "next/link";
-import { auth, signIn, signOut } from "@/auth";
+import { redirect } from "next/navigation";
+import { auth, signIn } from "@/auth";
+import { GitHub, KeyRound } from "./_ui/icons";
 
 export default async function Home() {
-  const session = await auth();
+  if (await auth()) redirect("/keys");
   return (
-    <>
-      <h1>SERAPI</h1>
-      <p>학교 서버의 Gemma 4 26B 모델을 GitHub로 로그인해 발급한 API 키로 호출하세요. 학교 이메일이 인증된 GitHub 계정만 쓸 수 있습니다.</p>
-      <p>
-        <Link href="/docs">사용법 보기</Link>
-      </p>
-      {session ? (
-        <>
+    <main className="auth">
+      <div className="orb a" />
+      <div className="orb b" />
+      <div>
+        <div className="auth-card">
+          <div className="auth-icon">
+            <KeyRound size={24} />
+          </div>
+          <h1>SERAPI</h1>
           <p>
-            <Link href="/keys">내 API 키 관리 →</Link>
+            학교 서버의 Gemma 4 26B를 OpenAI 호환 API로.
+            <br />
+            로그인하고 바로 API 키를 발급하세요.
           </p>
           <form
             action={async () => {
               "use server";
-              await signOut({ redirectTo: "/" });
+              await signIn("github", { redirectTo: "/keys" });
             }}
           >
-            <button type="submit">로그아웃 ({session.user?.email})</button>
+            <button type="submit" className="btn btn-dark btn-lg">
+              <GitHub />
+              GitHub로 로그인
+            </button>
           </form>
-        </>
-      ) : (
-        <form
-          action={async () => {
-            "use server";
-            await signIn("github", { redirectTo: "/keys" });
-          }}
-        >
-          <button type="submit">GitHub로 로그인</button>
-        </form>
-      )}
-    </>
+          <p className="auth-foot">
+            학교 이메일(@{process.env.ALLOWED_DOMAIN || "gsm.hs.kr"})이 인증된 GitHub 계정만 쓸 수 있습니다.
+          </p>
+        </div>
+        <p className="auth-note">
+          <Link href="/docs">사용법 먼저 보기</Link>
+        </p>
+      </div>
+    </main>
   );
 }
