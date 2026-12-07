@@ -8,8 +8,8 @@
 |---|---|---|---|
 | 0 | 레포 전환 + 문서 | Claude | 완료 |
 | 1 | 서빙 확인 (vLLM) | 사용자 | 대기 |
-| 2 | DB 스키마 + 게이트웨이 | Claude | 완료 (가짜 업스트림 기준, 1단계 실측 후 재확인) |
-| 3 | 웹: 로그인 + 키 관리 | Claude | 완료 (실제 구글 로그인은 4단계에서 확인) |
+| 2 | DB 스키마 + 게이트웨이 | Claude | 완료 (임시 Postgres + 가짜 업스트림으로 실측, 1단계 후 실제 vLLM으로 재확인) |
+| 3 | 웹: 로그인 + 키 관리 | Claude | 완료 (임시 Postgres로 API 실측, 실제 구글 로그인은 4단계에서 확인) |
 | 4 | 연결: 배포 + 처음부터 끝까지 테스트 | 사용자 + Claude | 대기 |
 | 5 | 제한·사용량 | Claude | 대기 |
 | 6 | 부하 테스트 | 사용자 + Claude | 대기 |
@@ -70,6 +70,7 @@
   - `web/` Next.js(App Router) + Auth.js Google provider
   - signIn 콜백 서버 검증 (`hd`, `email_verified`, 이메일 도메인), `users` upsert
   - `/api/keys` GET·POST·DELETE, `/keys` 페이지 (발급 직후 원문 1회 표시)
+  - `/docs` 사용법 페이지 (spec §7, 4단계 확인의 전제) — 리뷰 후 추가
 - 완료 기준
   - [x] `gsm.hs.kr` 외 계정은 로그인 거부 + 안내 페이지로 이동
   - [x] 발급 응답에서만 원문 키가 나오고, DB에는 해시·접두사만 있다

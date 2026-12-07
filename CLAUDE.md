@@ -8,9 +8,9 @@
 ## 구조
 | 경로 | 스택 | 배포 |
 |---|---|---|
-| `web/` | Next.js App Router, Auth.js v5, `postgres` 드라이버, TypeScript 학교 서버 (Docker) |
+| `web/` | Next.js App Router, Auth.js v5, `postgres` 드라이버, TypeScript | 학교 서버 (Docker) |
 | `gateway/` | Python 3.12, FastAPI, httpx, asyncpg, uvicorn(uvloop), uv | 학교 서버 (Docker) |
-| `db/migrations/` | 번호순 SQL (`0001_init.sql` …) 학교 서버 Postgres (Docker) |
+| `db/migrations/` | 번호순 SQL (`0001_init.sql` …) | 학교 서버 Postgres (Docker) |
 | `loadtest/` | k6 | — |
 
 - 웹 ↔ 게이트웨이는 서로 호출하지 않는다. DB만 공유
