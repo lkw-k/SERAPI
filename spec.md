@@ -34,10 +34,10 @@ SERAPI/
 ├── web/                  # Next.js App Router + Auth.js (standalone 빌드)
 │   ├── Dockerfile
 │   ├── auth.ts           # Auth.js 설정 (Google provider, signIn 검증)
-│   ├── lib/              # db.ts(postgres 클라이언트), keys.ts(키 생성·해시), session.ts
+│   ├── lib/              # db.ts(postgres 클라이언트), keys.ts(키 생성·해시), domain.ts(도메인 검증), session.ts, *.test.ts
 │   └── app/
 │       ├── page.tsx              # /       소개 + 로그인
-│       ├── keys/page.tsx         # /keys   키 관리
+│       ├── keys/page.tsx         # /keys   키 관리 (+ key-manager.tsx 클라이언트 컴포넌트)
 │       ├── docs/page.tsx         # /docs   사용법
 │       ├── usage/page.tsx        # /usage  사용량
 │       ├── denied/page.tsx       # /denied 로그인 거부 안내
@@ -151,18 +151,19 @@ WHERE k.key_hash = $1;
 | 메서드·경로 | 설명 | 성공 | 실패 |
 |---|---|---|---|
 | `GET /api/keys` | 내 활성 키 목록 | 200 | 401, 403 |
-| `POST /api/keys` | 키 발급 | 201 | 400, 401, 403, 409 |
+| `POST /api/keys` | 키 발급 | 201 | 400, 401, 403, 409, 415 |
 | `DELETE /api/keys/:id` | 내 키 폐기 | 204 | 401, 403, 404 |
 | `GET /api/usage?days=7` | 내 사용량 | 200 | 400, 401, 403 |
 
 - `GET /api/keys` → `[{ "id", "name", "prefix", "created_at", "last_used_at" }]` (`created_at` 내림차순)
 - `POST /api/keys`
   - 요청: `{ "name": "내 과제용" }` — 앞뒤 공백 제거 후 1~50자, 아니면 400
+  - `Content-Type: application/json`이 아니면 415 — 같은 사이트(다른 `*.gsm.hs.kr`)의 form POST로 키를 발급시키는 CSRF 방지 (세션 쿠키가 `SameSite=Lax`라 same-site 요청은 막지 못함)
   - 처리 (트랜잭션)
     1. `SELECT id FROM users WHERE id = $1 FOR UPDATE` — 같은 사용자의 동시 발급 직렬화
     2. 활성 키 수 ≥ `MAX_KEYS_PER_USER` → 409 `{"error": "키는 최대 N개까지 발급할 수 있습니다"}` (N = `MAX_KEYS_PER_USER`)
     3. 키 생성 → `prefix`, `key_hash`만 INSERT
-  - 응답 201: `{ "id", "name", "prefix", "created_at", "key": "gsm-..." }` — **`key`는 이 응답에서만**
+  - 응답 201: `{ "id", "name", "prefix", "created_at", "key": "gsm-..." }` — **`key`는 이 응답에서만**, `Cache-Control: no-store`
 - `DELETE /api/keys/:id`
   - `UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`
   - 0행이면 404 (남의 키·없는 키·이미 폐기 모두 404 → 존재 여부 노출 방지)
@@ -183,7 +184,7 @@ WHERE k.key_hash = $1;
 ## 7. 웹 페이지
 | 경로 | 로그인 | 내용 |
 |---|---|---|
-| `/` | 불필요 | 서비스 소개, "학교 계정으로 로그인" 버튼 (로그인 상태면 `/keys`로 이동 링크) |
+| `/` | 불필요 | 서비스 소개, "학교 계정으로 로그인" 버튼 (로그인 상태면 `/keys`로 이동 링크 + 로그아웃 버튼) |
 | `/keys` | 필요 | 키 목록(이름·접두사·생성일·마지막 사용), 발급 폼, 발급 직후 원문 1회 표시 + 복사, 폐기 버튼(확인 후) |
 | `/docs` | 불필요 | `base_url`, 모델 이름, curl 예시, Python `openai` SDK 예시(stream 포함), 제한값, 에러 코드 표, "브라우저 프론트엔드에 키를 넣지 말 것" 안내 |
 | `/usage` | 필요 | 최근 7일 일별 요청·토큰 표, 키별 합계 |
@@ -223,16 +224,18 @@ WHERE k.key_hash = $1;
 | `GET /v1/models` | Bearer 키 | 없음 | vLLM `/v1/models` 응답 전달 |
 | `POST /v1/chat/completions` | Bearer 키 | 적용 | stream / non-stream 중계 |
 
-- 요청 본문이 JSON 객체가 아니면 400 `invalid_request_error`
-- 업스트림의 4xx 응답(잘못된 모델명 등)은 상태 코드·본문을 그대로 전달
+- 요청 본문이 JSON 객체가 아니거나(`NaN`·`Infinity` 포함), `stream`이 있는데 boolean이 아니면 400 `invalid_request`
+- 업스트림의 4xx 응답(잘못된 모델명 등)은 상태 코드·본문을 그대로 전달. 단 401·403은 게이트웨이↔vLLM 설정(`UPSTREAM_API_KEY`) 오류라 502
+- 라우트 없음·메서드 불일치(404·405)도 OpenAI 스타일 에러 형식으로 응답
 - CORS 헤더를 붙이지 않는다 → 브라우저에서 직접 호출 차단 (키 노출 방지)
 
 ### 8.3 키 검증
 - `Authorization: Bearer <key>` → SHA-256 hex → 메모리 캐시 조회 → 없으면 DB 조회(§5 쿼리) → 캐시 저장
 - 캐시: TTL `KEY_CACHE_TTL_S`(기본 60초), 최대 `KEY_CACHE_MAX`(기본 10000)개, 없는 키(조회 결과 없음)도 캐시 → 무작위 키 대입 시 DB 보호
 - **폐기·차단 반영은 최대 TTL(60초)만큼 지연된다**
+- DB 조회 실패(연결 끊김 등) → 503 `db_unavailable`, 실패 결과는 캐시하지 않는다
 - 판정 순서
-  1. 헤더 없음 / `Bearer ` 형식 아님 / DB에 없음 → 401 `invalid_api_key`
+  1. 헤더 없음 / `Bearer <키>` 형식 아님(scheme 대소문자 무시, 키 앞뒤 공백 제거) / DB에 없음 → 401 `invalid_api_key`
   2. `revoked_at` 있음 → 403 `key_revoked`
   3. `is_blocked` → 403 `user_blocked`
 
@@ -255,7 +258,8 @@ WHERE k.key_hash = $1;
   - `usage`가 있는 청크에서 토큰 수 수집
   - 클라이언트가 원래 `include_usage`를 요청하지 않았으면 usage 전용 청크(`choices`가 빈 배열)는 전달하지 않는다
   - 클라이언트가 끊으면 업스트림 스트림을 닫고 status 499로 기록
-- 업스트림 연결 실패·타임아웃·5xx → 502 `upstream_unavailable` (스트림 시작 후 실패는 스트림 종료로 처리하고 502로 기록)
+  - 응답이 끝나거나 끊기면 업스트림 연결을 반드시 닫는다 (`StreamingResponse`의 background 작업 — 제너레이터의 `finally`는 끊김 시 실행되지 않을 수 있다)
+- 업스트림 연결 실패·타임아웃·디코딩 오류·2xx/4xx 외 응답(3xx·5xx) → 502 `upstream_unavailable` (스트림 시작 후 실패는 스트림 종료로 처리하고 502로 기록)
 
 ### 8.6 사용량 기록
 - 요청이 끝나면 `asyncio.Queue`에 기록 → 백그라운드 작업이 `USAGE_FLUSH_INTERVAL_S`(기본 2초)마다 또는 `USAGE_BATCH_MAX`(기본 500)개가 차면 배치 저장
@@ -271,13 +275,15 @@ WHERE k.key_hash = $1;
 ```
 | HTTP | `code` | `type` | 상황 |
 |---|---|---|---|
-| 400 | `invalid_request` | `invalid_request_error` | 본문이 JSON 객체가 아님 |
+| 400 | `invalid_request` | `invalid_request_error` | 본문이 JSON 객체가 아님, `stream`이 boolean이 아님 |
 | 401 | `invalid_api_key` | `authentication_error` | 키 없음·형식 오류·없는 키 |
 | 403 | `key_revoked` | `permission_error` | 폐기된 키 |
 | 403 | `user_blocked` | `permission_error` | 차단된 사용자 |
 | 429 | `rate_limited` | `rate_limit_error` | 분당 한도·키 동시성 초과 (+`Retry-After`) |
 | 502 | `upstream_unavailable` | `server_error` | vLLM 연결 실패·타임아웃·5xx |
 | 503 | `over_capacity` | `server_error` | 전체 동시성 대기 시간 초과 |
+| 503 | `db_unavailable` | `server_error` | 키 조회 중 DB 오류 |
+| 404·405 | `not_found` · `method_not_allowed` | `invalid_request_error` | 없는 경로·메서드 |
 
 ### 8.8 배포 크기·성능
 - 런타임 의존성: `fastapi`, `httpx`, `asyncpg`, `uvicorn`, `uvloop`, `httptools` 만 (`uvicorn[standard]`의 watchfiles·websockets 등 제외)
@@ -346,5 +352,6 @@ WHERE k.key_hash = $1;
 - 외부 접속 (GSMSV HTTPS 중계)
   - `https://<웹 도메인>` → `127.0.0.1:3000`
   - `https://<GSMSV 도메인>` → `127.0.0.1:8000` (SSE 응답 버퍼링 끄기)
+- GSMSV는 원래 `Host`를 보존하거나 `X-Forwarded-Host`를 넘겨야 한다 (Next 서버 액션의 Origin 검사 → 아니면 로그인 버튼이 "Invalid Server Actions request"로 실패. 안 되면 `next.config.ts`의 `experimental.serverActions.allowedOrigins`에 웹 도메인 추가)
 - 구글 OAuth 승인된 리디렉션 URI: `https://<웹 도메인>/api/auth/callback/google`
 - 로컬 개발: compose로 `db`만 띄우고 web은 `npm run dev`, gateway는 `uv run uvicorn ...`
