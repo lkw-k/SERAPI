@@ -5,6 +5,7 @@ import { sql } from "@/lib/db";
 import { adminEnabled, isAdmin } from "@/lib/admin";
 import { Lock } from "../_ui/icons";
 import { login, logout } from "./actions";
+import UserActions from "./user-actions";
 
 export const metadata = { title: "관리자 · SERAPI" };
 
@@ -41,8 +42,8 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                            (now() AT TIME ZONE 'Asia/Seoul')::date, interval '1 day') d
       LEFT JOIN usage_logs l ON (l.ts AT TIME ZONE 'Asia/Seoul')::date = d::date
       GROUP BY d ORDER BY d DESC`,
-    sql<{ email: string; blocked: boolean; keys: number; requests: number; tokens: number }[]>`
-      SELECT u.email, u.is_blocked AS blocked,
+    sql<{ id: string; email: string; blocked: boolean; keys: number; requests: number; tokens: number }[]>`
+      SELECT u.id::text, u.email, u.is_blocked AS blocked,
              (SELECT count(*) FROM api_keys k WHERE k.user_id = u.id AND k.revoked_at IS NULL)::int AS keys,
              count(l.id)::int AS requests, ${tokens} AS tokens
       FROM users u LEFT JOIN usage_logs l ON l.user_id = u.id AND l.ts >= ${since}
@@ -149,6 +150,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                   <th className="num">활성 키</th>
                   <th className="num">요청</th>
                   <th className="num">토큰</th>
+                  <th className="end">관리</th>
                 </tr>
               </thead>
               <tbody>
@@ -160,6 +162,9 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                     <td className="num">{u.keys}</td>
                     <td className="num">{n(u.requests)}</td>
                     <td className="num">{n(u.tokens)}</td>
+                    <td className="end nowrap">
+                      <UserActions id={u.id} email={u.email} blocked={u.blocked} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
