@@ -32,6 +32,7 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
   const [name, setName] = useState("");
   const [issued, setIssued] = useState<{ name: string; key: string } | null>(null);
   const [revoking, setRevoking] = useState<Key | null>(null);
+  const [rotating, setRotating] = useState<Key | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
@@ -94,6 +95,20 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
     notify(`"${revoking.name}" 키를 폐기했습니다`);
   }
 
+  async function rotate() {
+    if (!rotating) return;
+    const data = await call(`${BASE}/api/keys/${rotating.id}/rotate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    if (!data?.key) return;
+    setRotating(null);
+    setIssued({ name: rotating.name, key: data.key });
+    sessionStorage.setItem(KEY_STORE, data.key);
+    setCreating(true);
+    notify(`"${rotating.name}" 키를 재발급했습니다`);
+  }
+
   async function copy(text: string, done: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -130,7 +145,7 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
         </p>
       </div>
 
-      {error && !creating && !revoking && (
+      {error && !creating && !revoking && !rotating && (
         <p role="alert" className="error">
           {error}
         </p>
@@ -196,7 +211,18 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
                     <td>
                       <span className="tag ok">활성</span>
                     </td>
-                    <td className="end">
+                    <td className="end nowrap">
+                      <button
+                        className="btn btn-soft btn-sm"
+                        onClick={() => {
+                          setError(null);
+                          setRotating(k);
+                        }}
+                        disabled={busy}
+                        aria-label={`${k.name} 재발급`}
+                      >
+                        재발급
+                      </button>{" "}
                       <button
                         className="icon-btn"
                         onClick={() => {
@@ -252,7 +278,7 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
               <Check size={24} />
             </div>
             <h2>API 키가 생성되었습니다</h2>
-            <p>이 창을 닫으면 키를 다시 볼 수 없습니다. 지금 복사해 두세요.</p>
+            <p>이 창을 닫으면 키를 다시 볼 수 없습니다. 지금 복사해 두세요. 잃어버리면 목록에서 재발급하면 됩니다.</p>
             <div className="key-box">
               <code>{issued.key}</code>
               <button
@@ -342,6 +368,34 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
               </button>
               <button className="btn btn-danger" onClick={revoke} disabled={busy}>
                 폐기
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={!!rotating} onClose={() => setRotating(null)}>
+        {rotating && (
+          <div className="modal-center">
+            <div className="result-icon ok">
+              <KeyRound size={22} />
+            </div>
+            <h2>키를 재발급할까요?</h2>
+            <p>
+              <strong>&quot;{rotating.name}&quot;</strong> 이름으로 새 키를 만들고 지금 키는 폐기합니다. 지금 키를 쓰는
+              코드는 1분 안에 멈추니 새 키로 바꿔 주세요.
+            </p>
+            {error && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+            <div className="row-actions">
+              <button className="btn btn-soft" onClick={() => setRotating(null)}>
+                취소
+              </button>
+              <button className="btn btn-primary" onClick={rotate} disabled={busy}>
+                재발급
               </button>
             </div>
           </div>

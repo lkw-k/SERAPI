@@ -97,6 +97,7 @@ button { font: inherit; color: inherit; }
 .btn-danger { background: var(--red); color: #fff; }
 .btn-ghost { background: transparent; color: var(--muted); padding: 6px 12px; font-size: 12px; font-weight: 500; }
 .btn-ghost:hover:not(:disabled) { color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
+.btn-sm { padding: 6px 12px; font-size: 12px; }
 .btn-lg { width: 100%; padding: 14px 20px; font-size: 15px; border-radius: 16px; }
 .icon-btn { border: 0; background: transparent; color: var(--muted); padding: 6px; border-radius: 10px; cursor: pointer; display: inline-grid; place-items: center; }
 .icon-btn:hover { color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
