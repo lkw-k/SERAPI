@@ -27,6 +27,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <span className="pill-tag">Gemma 4 API</span>
             <nav className="nav-links" aria-label="주 메뉴">
               {user && <Link href="/keys">API 키</Link>}
+              {user && <Link href="/chat">채팅</Link>}
               <Link href="/docs">사용법</Link>
             </nav>
             {user && (

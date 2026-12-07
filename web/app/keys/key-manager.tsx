@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { BASE } from "@/lib/base";
 import { keyClipboard, snippets } from "@/lib/snippets";
+import { KEY_STORE } from "../chat/chat";
 import { Check, Copy, KeyRound, Plus, Shield, Trash, X } from "../_ui/icons";
 
 type Key = { id: string; name: string; prefix: string; created: string; lastUsed: string };
@@ -80,6 +82,7 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
     });
     if (!data?.key) return;
     setIssued({ name: name.trim(), key: data.key });
+    sessionStorage.setItem(KEY_STORE, data.key); // 채팅 화면에서 바로 쓰도록 (탭을 닫으면 사라짐)
     notify("새 API 키가 발급되었습니다");
   }
 
@@ -265,9 +268,14 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
               <br />
               <code># SERAPI 키 이름: {issued.name}</code>
             </p>
-            <button className="btn btn-dark btn-lg" onClick={() => setCreating(false)}>
-              완료
-            </button>
+            <div className="row-actions">
+              <Link href="/chat" className="btn btn-primary">
+                채팅에서 써 보기
+              </Link>
+              <button className="btn btn-dark" onClick={() => setCreating(false)}>
+                완료
+              </button>
+            </div>
           </div>
         ) : (
           <>
