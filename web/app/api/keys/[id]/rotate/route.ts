@@ -1,5 +1,7 @@
 import { sql, type KeyRow } from "@/lib/db";
 import { generateKey, hashKey } from "@/lib/keys";
+import { readJson } from "@/lib/body";
+import { passwordError, seal } from "@/lib/key-vault";
 import { jsonError, requireApiUser } from "@/lib/session";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -14,16 +16,25 @@ export async function POST(req: Request, ctx: RouteContext<"/api/keys/[id]/rotat
   }
   const { id } = await ctx.params;
   if (!UUID.test(id)) return jsonError(404, "키를 찾을 수 없습니다");
+  const body = await readJson(req, 1024);
+  if (body === "too_large") return jsonError(413, "요청 본문이 너무 큽니다");
+  // 새 키에도 비밀번호(선택)를 정할 수 있다 (spec §4.1)
+  const password = body.password === "" || body.password == null ? null : body.password;
+  if (password !== null) {
+    const bad = passwordError(password);
+    if (bad) return jsonError(400, bad);
+  }
   const key = generateKey();
+  const enc = password === null ? null : await seal(key, password as string);
   const row = await sql.begin(async (tx) => {
     const [old] = await tx<{ name: string }[]>`
-      UPDATE api_keys SET revoked_at = now()
+      UPDATE api_keys SET revoked_at = now(), key_enc = NULL
       WHERE id = ${id} AND user_id = ${u.id} AND revoked_at IS NULL
       RETURNING name`;
     if (!old) return null;
-    const [r] = await tx<Omit<KeyRow, "last_used_at" | "disabled_at">[]>`
-      INSERT INTO api_keys (user_id, name, prefix, key_hash)
-      VALUES (${u.id}, ${old.name}, ${key.slice(0, 8)}, ${hashKey(key)})
+    const [r] = await tx<Omit<KeyRow, "last_used_at" | "disabled_at" | "recoverable">[]>`
+      INSERT INTO api_keys (user_id, name, prefix, key_hash, key_enc)
+      VALUES (${u.id}, ${old.name}, ${key.slice(0, 8)}, ${hashKey(key)}, ${enc})
       RETURNING id, name, prefix, created_at`;
     return r;
   });

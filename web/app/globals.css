@@ -121,6 +121,10 @@ button { font: inherit; color: inherit; }
 /* 입력 */
 .field { display: grid; gap: 6px; }
 .field label { font-size: 12px; font-weight: 600; color: var(--text-2); margin-left: 4px; }
+.field + .field { margin-top: 12px; }
+.field.left { text-align: left; width: 100%; margin-top: 4px; }
+.hint { margin: 2px 0 0 4px; font-size: 12px; color: var(--muted); }
+.hint.error { color: var(--red); }
 .input {
   width: 100%; padding: 12px 16px; border-radius: 16px; border: 1px solid transparent; background: var(--fill);
   color: var(--text); font: inherit; font-size: 15px; outline: none; transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;

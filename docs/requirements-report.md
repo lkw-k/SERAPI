@@ -59,7 +59,7 @@
 
 ## 6. 비기능 요구사항
 - 안정성: 동시 50명이 5분 이상 계속 요청해도 5xx 비율 1% 미만 (k6 부하 테스트로 확인)
-- 보안: 키 원문 비저장(SHA-256 해시만), HTTPS 필수, 도메인 검증은 서버에서
+- 보안: 키 원문 비저장(SHA-256 해시 + 원할 때만 사용자 비밀번호로 암호화한 사본), HTTPS 필수, 도메인 검증은 서버에서
 - 배포 크기
   - 게이트웨이: 런타임 의존성 FastAPI·httpx·asyncpg·uvicorn(uvloop·httptools)만, slim 기반 이미지
   - 웹: Next.js `standalone` 출력 + alpine 이미지, ORM·CSS 프레임워크 미사용

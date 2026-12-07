@@ -87,11 +87,20 @@ SERAPI/
 - DB 저장
   - `key_hash`: 전체 키 문자열(UTF-8)의 SHA-256 hex (64자)
   - `prefix`: 앞 8자 (예: `gsm-3xQ9`) — 화면 표시용
-  - **원문은 저장하지 않는다.** 로그에도 남기지 않는다
+  - **원문은 평문으로 저장하지 않는다.** 로그에도 남기지 않는다 (예외: §4.1의 비밀번호 암호화 사본)
 - 원문은 `POST /api/keys` 응답에서 한 번만 반환 → 화면에서 "지금만 보인다" 안내 + 복사 버튼
 - 폐기: soft delete (`revoked_at = now()`). 폐기된 키는 목록에서 빠지고 게이트웨이에서 403 `key_revoked`
 - 끄기/켜기 (사용자 결정 2026-12-08): `disabled_at`(null = 켜짐). 꺼진 키는 목록에 남고 게이트웨이에서 403 `key_disabled`. 다시 켜면 같은 키를 그대로 쓴다. 개수 제한에는 포함
 - 1인당 활성 키(`revoked_at IS NULL`) 최대 `MAX_KEYS_PER_USER` (기본 3)
+
+### 4.1 비밀번호로 다시 복사 (사용자 결정 2026-12-08)
+- 발급·재발급 때 키 비밀번호를 정할 수 있다(선택, `KEY_PASSWORD_MIN`(기본 8)~128자). 정하면 키를 그 비밀번호로 암호화한 사본을 `api_keys.key_enc`에 저장
+  - 암호화: scrypt(비밀번호, 무작위 salt 16B, N=2^15·r=8·p=1) → 32B 키 → AES-256-GCM(무작위 iv 12B). 저장 형식 `salt | iv | tag | 암호문`
+  - 비밀번호·평문 키는 저장하지 않는다. DB가 새도 비밀번호 없이는 못 푼다 (약한 비밀번호는 오프라인 대입에 약하다 — 화면에서 안내)
+- `POST /api/keys/:id/reveal` `{password}` → 맞으면 200 `{key}` (`no-store`). 틀리면 403, 사본 없는 키는 409
+  - 대입 차단: 키마다 `KEY_REVEAL_LOCK_MIN`(기본 15)분 안에 `KEY_REVEAL_MAX_FAILS`(기본 5)번 틀리면 그 시간 동안 429 (웹 프로세스 메모리)
+- 폐기·재발급으로 키가 폐기되면 `key_enc`도 지운다
+- 비밀번호를 잊으면 재발급(새 비밀번호를 다시 정할 수 있음)
 
 ## 5. DB 스키마 (`db/migrations/0001_init.sql`)
 ```sql
@@ -153,7 +162,8 @@ WHERE k.key_hash = $1;
 | `GET /api/keys` | 내 활성 키 목록 | 200 | 401, 403 |
 | `POST /api/keys` | 키 발급 | 201 | 400, 401, 403, 409, 413, 415 |
 | `DELETE /api/keys/:id` | 내 키 폐기 | 204 | 401, 403, 404 |
-| `POST /api/keys/:id/rotate` | 내 키 재발급 | 201 | 401, 403, 404, 415 |
+| `POST /api/keys/:id/rotate` | 내 키 재발급 (`{password?}`) | 201 | 400, 401, 403, 404, 415 |
+| `POST /api/keys/:id/reveal` | 비밀번호로 키 다시 보기 (§4.1) | 200 | 400, 401, 403, 404, 409, 415, 429 |
 | `PATCH /api/keys/:id` | 내 키 끄기/켜기 `{ "enabled": bool }` | 200 | 400, 401, 403, 404, 415 |
 | `GET /api/usage?days=7` | 내 사용량 | 200 | 400, 401, 403 |
 
@@ -349,7 +359,7 @@ WHERE k.key_hash = $1;
 - DB: asyncpg 풀 (min 1, max 5). 같은 서버의 Postgres라 왕복 지연이 작다
 
 ## 9. 보안
-- 키는 SHA-256 해시만 저장, 원문은 발급 응답 1회만. 로그·에러 메시지에 키를 넣지 않는다
+- 키는 SHA-256 해시로 인증, 평문은 발급 응답 1회만 (비밀번호를 정한 키는 암호화 사본으로 다시 보기 — §4.1). 로그·에러 메시지에 키를 넣지 않는다
 - 도메인 검증은 반드시 서버(`signIn` 콜백)에서
 - HTTPS 필수: 웹·게이트웨이 모두 GSMSV HTTPS 중계. 모든 포트는 127.0.0.1에만 바인딩, 평문 HTTP로 외부 노출 금지 (vLLM 8001, Postgres 5432는 중계도 하지 않음)
 - 게이트웨이는 CORS를 허용하지 않는다. `/docs`에 "키는 서버·스크립트에서만 사용, 브라우저 프론트엔드에 넣지 말 것" 안내
@@ -372,6 +382,9 @@ WHERE k.key_hash = $1;
 | `NEXT_PUBLIC_MODEL_ID` | web | `gemma-4-26b-a4b-it` | `/docs`에 표시할 모델 이름 |
 | `ADMIN_PASSWORD` | web | — | `/admin` 비밀번호 (비어 있으면 `/admin` 비활성). 코드·저장소에 넣지 않는다 |
 | `ADMIN_LOGIN_MAX_FAILS` | web | `10` | 잠그기 전 허용 실패 횟수 |
+| `KEY_PASSWORD_MIN` | web | `8` | 키 비밀번호 최소 길이 (§4.1) |
+| `KEY_REVEAL_MAX_FAILS` | web | `5` | 키 다시 보기 허용 실패 횟수 |
+| `KEY_REVEAL_LOCK_MIN` | web | `15` | 키 다시 보기 잠금 시간(분) |
 | `ADMIN_LOGIN_LOCK_MIN` | web | `15` | 실패를 세는 창이자 잠금 시간(분) |
 | `UPSTREAM_BASE_URL` | gateway | `http://127.0.0.1:8001/v1` | vLLM 주소 |
 | `UPSTREAM_API_KEY` | gateway | (없음) | vLLM `--api-key`를 쓸 때 |

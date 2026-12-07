@@ -65,7 +65,7 @@ k6 run -e BASE_URL=http://localhost:8000/v1 -e API_KEY=gsm-... loadtest/chat.js
 - force push, 레포 이름 변경은 사용자 지시가 있을 때만
 
 ## 도메인 규칙 (위반 금지)
-1. **키 원문 비저장**: DB에는 SHA-256 hex(`key_hash`)와 앞 8자(`prefix`)만. 원문은 `POST /api/keys` 응답 1회. 로그·에러에 키를 남기지 않는다
+1. **키 원문 비저장**: DB에는 SHA-256 hex(`key_hash`)와 앞 8자(`prefix`), 그리고 사용자가 비밀번호를 정했을 때만 그 비밀번호로 암호화한 사본(`key_enc`, spec §4.1)뿐. 평문 키·비밀번호는 저장하지 않는다. 로그·에러에 키를 남기지 않는다
 2. **학교 이메일 검증은 서버에서**: `signIn` 콜백에서 GitHub `/user/emails`를 조회해 `verified`이고 `@gsm.hs.kr`로 끝나는 이메일이 있어야 통과. GitHub 공개 프로필 이메일은 믿지 않는다
 3. **소유권**: 웹 API는 항상 `user_id = 세션 사용자`로 조건을 건다. 남의 리소스는 404
 4. **에러 형식**: 게이트웨이는 spec §8.7의 OpenAI 스타일 JSON과 `code`만 사용

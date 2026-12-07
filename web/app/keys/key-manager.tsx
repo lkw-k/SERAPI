@@ -6,9 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import { BASE } from "@/lib/base";
 import { keyClipboard, snippets } from "@/lib/snippets";
 import { KEY_STORE } from "../chat/chat";
-import { Check, Copy, KeyRound, Plus, Shield, Trash, X } from "../_ui/icons";
+import { Check, Copy, KeyRound, Lock, Plus, Shield, Trash, X } from "../_ui/icons";
 
-type Key = { id: string; name: string; prefix: string; created: string; lastUsed: string; enabled: boolean };
+type Key = { id: string; name: string; prefix: string; created: string; lastUsed: string; enabled: boolean; recoverable: boolean };
 type Lang = keyof ReturnType<typeof snippets>;
 
 /** open 값에 맞춰 네이티브 <dialog>를 연다 (Esc·포커스 가두기는 브라우저가 처리) */
@@ -30,7 +30,12 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
-  const [issued, setIssued] = useState<{ name: string; key: string } | null>(null);
+  const [password, setPassword] = useState("");
+  const [password2, setPassword2] = useState("");
+  const [issued, setIssued] = useState<{ name: string; key: string; again?: boolean; recoverable?: boolean } | null>(null);
+  const [revealing, setRevealing] = useState<Key | null>(null);
+  const [revealPw, setRevealPw] = useState("");
+  const [rotatePw, setRotatePw] = useState("");
   const [revoking, setRevoking] = useState<Key | null>(null);
   const [rotating, setRotating] = useState<Key | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +75,8 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
 
   function openCreate() {
     setName("");
+    setPassword("");
+    setPassword2("");
     setIssued(null);
     setError(null);
     setCreating(true);
@@ -80,10 +87,10 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
     const data = await call(`${BASE}/api/keys`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, password }),
     });
     if (!data?.key) return;
-    setIssued({ name: name.trim(), key: data.key });
+    setIssued({ name: name.trim(), key: data.key, recoverable: !!password });
     sessionStorage.setItem(KEY_STORE, data.key); // 채팅 화면에서 바로 쓰도록 (탭을 닫으면 사라짐)
     notify("새 API 키가 발급되었습니다");
   }
@@ -101,13 +108,32 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
     const data = await call(`${BASE}/api/keys/${rotating.id}/rotate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: rotatePw }),
     });
+    const recoverable = !!rotatePw;
+    setRotatePw("");
     if (!data?.key) return;
     setRotating(null);
-    setIssued({ name: rotating.name, key: data.key });
+    setIssued({ name: rotating.name, key: data.key, recoverable });
     sessionStorage.setItem(KEY_STORE, data.key);
     setCreating(true);
     notify(`"${rotating.name}" 키를 재발급했습니다`);
+  }
+
+  async function reveal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!revealing) return;
+    const data = await call(`${BASE}/api/keys/${revealing.id}/reveal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: revealPw }),
+    });
+    if (!data?.key) return;
+    setRevealPw("");
+    setRevealing(null);
+    setIssued({ name: revealing.name, key: data.key, again: true, recoverable: true });
+    sessionStorage.setItem(KEY_STORE, data.key);
+    setCreating(true);
   }
 
   async function toggle(k: Key) {
@@ -233,10 +259,27 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
                       </label>
                     </td>
                     <td className="end nowrap">
+                      {k.recoverable && (
+                        <>
+                          <button
+                            className="btn btn-soft btn-sm"
+                            onClick={() => {
+                              setError(null);
+                              setRevealPw("");
+                              setRevealing(k);
+                            }}
+                            disabled={busy}
+                            aria-label={`${k.name} 비밀번호로 다시 복사`}
+                          >
+                            <Copy size={13} /> 복사
+                          </button>{" "}
+                        </>
+                      )}
                       <button
                         className="btn btn-soft btn-sm"
                         onClick={() => {
                           setError(null);
+                          setRotatePw("");
                           setRotating(k);
                         }}
                         disabled={busy}
@@ -298,8 +341,12 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
             <div className="result-icon ok">
               <Check size={24} />
             </div>
-            <h2>API 키가 생성되었습니다</h2>
-            <p>이 창을 닫으면 키를 다시 볼 수 없습니다. 지금 복사해 두세요. 잃어버리면 목록에서 재발급하면 됩니다.</p>
+            <h2>{issued.again ? "API 키를 다시 불러왔습니다" : "API 키가 생성되었습니다"}</h2>
+            <p>
+              {issued.recoverable
+                ? "복사해 두세요. 이 키는 목록의 복사 버튼에서 비밀번호로 다시 볼 수 있습니다."
+                : "이 창을 닫으면 키를 다시 볼 수 없습니다. 지금 복사해 두세요. 잃어버리면 목록에서 재발급하면 됩니다."}
+            </p>
             <div className="key-box">
               <code>{issued.key}</code>
               <button
@@ -349,6 +396,7 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
                   autoFocus
                 />
               </div>
+              <PasswordFields value={password} onChange={setPassword} confirm={password2} onConfirm={setPassword2} />
               {error && (
                 <p role="alert" className="error">
                   {error}
@@ -358,7 +406,7 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
                 <button type="button" className="btn btn-soft" onClick={() => setCreating(false)}>
                   취소
                 </button>
-                <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
+                <button type="submit" className="btn btn-primary" disabled={busy || !name.trim() || password !== password2}>
                   키 만들기
                 </button>
               </div>
@@ -406,6 +454,19 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
               <strong>&quot;{rotating.name}&quot;</strong> 이름으로 새 키를 만들고 지금 키는 폐기합니다. 지금 키를 쓰는
               코드는 1분 안에 멈추니 새 키로 바꿔 주세요.
             </p>
+            <div className="field left">
+              <label htmlFor="rotate-pw">새 키 비밀번호 (선택)</label>
+              <input
+                id="rotate-pw"
+                className="input"
+                type="password"
+                value={rotatePw}
+                onChange={(e) => setRotatePw(e.target.value)}
+                maxLength={128}
+                autoComplete="new-password"
+                placeholder="정하면 나중에 다시 복사할 수 있어요"
+              />
+            </div>
             {error && (
               <p role="alert" className="error">
                 {error}
@@ -423,11 +484,93 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
         )}
       </Modal>
 
+      <Modal open={!!revealing} onClose={() => setRevealing(null)}>
+        {revealing && (
+          <>
+            <div className="modal-head">
+              <span className="modal-icon">
+                <Lock size={18} />
+              </span>
+              <h2>키 다시 복사</h2>
+              <button className="icon-btn" onClick={() => setRevealing(null)} aria-label="닫기">
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={reveal}>
+              <div className="field">
+                <label htmlFor="reveal-pw">&quot;{revealing.name}&quot; 키 비밀번호</label>
+                <input
+                  id="reveal-pw"
+                  className="input"
+                  type="password"
+                  value={revealPw}
+                  onChange={(e) => setRevealPw(e.target.value)}
+                  maxLength={128}
+                  autoComplete="current-password"
+                  required
+                  autoFocus
+                />
+                <p className="hint">비밀번호를 잊었으면 재발급하세요. 5번 틀리면 15분 동안 잠깁니다.</p>
+              </div>
+              {error && (
+                <p role="alert" className="error">
+                  {error}
+                </p>
+              )}
+              <div className="modal-actions">
+                <button type="button" className="btn btn-soft" onClick={() => setRevealing(null)}>
+                  취소
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={busy || !revealPw}>
+                  키 보기
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+      </Modal>
+
       {toast && (
         <div key={toast.id} className="toast" role="status">
           {toast.text}
         </div>
       )}
     </main>
+  );
+}
+
+/** 키 비밀번호(선택) + 확인 — 정하면 나중에 목록에서 다시 복사할 수 있다 (spec §4.1) */
+function PasswordFields(p: { value: string; onChange: (v: string) => void; confirm: string; onConfirm: (v: string) => void }) {
+  return (
+    <>
+      <div className="field">
+        <label htmlFor="key-pw">키 비밀번호 (선택)</label>
+        <input
+          id="key-pw"
+          className="input"
+          type="password"
+          value={p.value}
+          onChange={(e) => p.onChange(e.target.value)}
+          maxLength={128}
+          autoComplete="new-password"
+          placeholder="8자 이상 — 정하면 나중에 다시 복사할 수 있어요"
+        />
+      </div>
+      {p.value && (
+        <div className="field">
+          <label htmlFor="key-pw2">비밀번호 확인</label>
+          <input
+            id="key-pw2"
+            className="input"
+            type="password"
+            value={p.confirm}
+            onChange={(e) => p.onConfirm(e.target.value)}
+            maxLength={128}
+            autoComplete="new-password"
+          />
+          {p.confirm && p.confirm !== p.value && <p className="hint error">비밀번호가 서로 다릅니다</p>}
+        </div>
+      )}
+    </>
   );
 }
