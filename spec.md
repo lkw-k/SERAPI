@@ -206,8 +206,16 @@ WHERE k.key_hash = $1;
   ```
 
 ## 8. 게이트웨이 (OpenAI 호환)
-### 8.1 서빙 [가정]
-- vLLM을 학교 서버 로컬에만 바인딩 (외부 노출 금지), 값은 plan 1단계 실측 후 확정
+### 8.1 서빙
+- **실제 운영 (2026-12-08 확인)**: llama.cpp `llama-server`가 학교 서버에서 이미 실행 중
+  ```bash
+  ./llama-server -m ~/gemma/gguf/gemma-4-26B-A4B-it-UD-Q3_K_M.gguf \
+    --host 127.0.0.1 --port 8080 --api-key-file ~/llama/api_key -ngl 99 -c 16384 --jinja
+  ```
+  - 게이트웨이 설정: `UPSTREAM_BASE_URL=http://127.0.0.1:8080/v1`, `UPSTREAM_API_KEY` = `~/llama/api_key` 내용
+  - OpenAI 호환 응답 확인: non-stream `usage` 있음, `stream_options.include_usage=true`면 마지막 청크(`choices: []`)에 `usage` 있음
+  - `model` 값은 무시한다 (어떤 이름을 보내도 로드된 모델 하나로 응답)
+- 아래 vLLM 구성은 원래 계획 (GPU 드라이버·메모리 여건이 되면 교체 가능)
   ```bash
   vllm serve cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit \
     --served-model-name gemma-4-26b-a4b-it \
@@ -270,6 +278,8 @@ WHERE k.key_hash = $1;
   - `usage_logs` 다중 INSERT (`executemany` / `copy_records_to_table`)
   - `api_keys.last_used_at = now()` 갱신 (배치 안 키 ID 집합에 대해 한 번)
 - 기록 대상: 인증을 통과한 `POST /v1/chat/completions` 요청 (429·503 포함, 401은 키를 알 수 없으므로 제외)
+- 기록 시점: non-stream은 응답 직후, stream은 스트림이 끝나거나 끊긴 뒤 (토큰 수는 업스트림 `usage`, 끊김은 499)
+- 큐 최대 10000개 — 가득 차면(DB 장애가 길 때) 새 기록을 버린다 (메모리 보호)
 - 앱 종료 시 큐에 남은 기록을 flush
 - DB 저장 실패 시 로그만 남기고 버린다 (요청 처리에 영향 주지 않음)
 
@@ -318,6 +328,7 @@ WHERE k.key_hash = $1;
 | `MAX_KEYS_PER_USER` | web | `3` | 1인당 활성 키 수 |
 | `NEXT_PUBLIC_GATEWAY_URL` | web | — | `/docs`에 표시할 base_url (예: `https://<GSMSV 도메인>/v1`) |
 | `NEXT_PUBLIC_MODEL_ID` | web | `gemma-4-26b-a4b-it` | `/docs`에 표시할 모델 이름 |
+| `ADMIN_PASSWORD` | web | — | `/admin` 비밀번호 (비어 있으면 `/admin` 비활성). 코드·저장소에 넣지 않는다 |
 | `UPSTREAM_BASE_URL` | gateway | `http://127.0.0.1:8001/v1` | vLLM 주소 |
 | `UPSTREAM_API_KEY` | gateway | (없음) | vLLM `--api-key`를 쓸 때 |
 | `UPSTREAM_TIMEOUT_S` | gateway | `300` | 업스트림 읽기 타임아웃 |
