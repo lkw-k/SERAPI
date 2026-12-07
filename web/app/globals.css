@@ -295,6 +295,7 @@ dialog.modal::backdrop { background: rgb(0 0 0 / 0.4); backdrop-filter: blur(4px
 .sources { margin: 10px 0 0; padding: 8px 0 0 20px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .sources li { margin: 2px 0; overflow-wrap: anywhere; }
 .sources a { color: var(--blue); text-decoration: none; }
+.bubble.assistant a { color: var(--blue); overflow-wrap: anywhere; }
 .sources a:hover { text-decoration: underline; }
 .dots { display: inline-block; width: 28px; height: 10px; background: radial-gradient(circle closest-side, var(--muted) 90%, transparent) 0 50% / 8px 8px repeat-x; animation: dots 1s steps(4) infinite; }
 @keyframes dots { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -10% 0 0); } }
