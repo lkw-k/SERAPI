@@ -1,5 +1,6 @@
 """게이트웨이 2단계 완료 기준 — DB·vLLM 대신 가짜 키 조회와 가짜 업스트림 사용."""
 
+import asyncio
 import hashlib
 import json
 
@@ -84,6 +85,8 @@ def upstream(monkeypatch):
     up = Upstream()
     up.fetch_calls = calls
     app.state.pool = None
+    up.records = []
+    app.state.usage = type("FakeUsage", (), {"record": staticmethod(up.records.append)})()
     app.state.http = httpx.AsyncClient(base_url="http://vllm/v1", transport=httpx.MockTransport(up))
     return up
 
@@ -257,3 +260,68 @@ async def test_upstream_429_keeps_retry_after(upstream):
     async with _client(GOOD) as c:
         r = await c.post("/v1/chat/completions", json={"model": "m"})
     assert r.status_code == 429 and r.headers["retry-after"] == "7"
+
+
+async def test_usage_non_stream(upstream):
+    await _sdk().chat.completions.create(model="m", messages=[{"role": "user", "content": "x"}])
+    (rec,) = upstream.records
+    assert (rec.key_id, rec.status, rec.model) == (1, 200, "m")
+    assert (rec.prompt_tokens, rec.completion_tokens) == (3, 1)
+
+
+async def test_usage_stream_counts_tokens_even_if_client_hides_usage(upstream):
+    stream = await _sdk().chat.completions.create(
+        model="m", messages=[{"role": "user", "content": "x"}], stream=True
+    )
+    [c async for c in stream]
+    (rec,) = upstream.records
+    assert (rec.status, rec.prompt_tokens, rec.completion_tokens) == (200, 3, 1)
+
+
+async def test_usage_errors_recorded_but_not_401(upstream):
+    upstream.mode = "500"
+    async with _client(GOOD) as c:
+        await c.post("/v1/chat/completions", json={"model": "m"})
+        await c.post("/v1/chat/completions", content=b"[]")
+    async with _client("gsm-wrong") as c:
+        await c.post("/v1/chat/completions", json={"model": "m"})
+    assert [r.status for r in upstream.records] == [502, 400]
+
+
+class FakePool:
+    def __init__(self):
+        self.rows, self.touched = [], []
+
+    def acquire(self):
+        pool = self
+
+        class Con:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            def transaction(self):
+                return self
+
+            async def executemany(self, _sql, rows):
+                pool.rows += rows
+
+            async def execute(self, _sql, ids):
+                pool.touched += ids
+
+        return Con()
+
+
+async def test_usage_writer_flushes_pending_batch_on_close():
+    from app.usage import Record, UsageWriter
+
+    pool = FakePool()
+    w = UsageWriter(pool, flush_interval_s=60, batch_max=500)
+    w.start()
+    for i in range(3):
+        w.record(Record("k", "u", "m", 1, 2, 200, i))
+    await asyncio.sleep(0.01)  # 첫 기록은 _run이 꺼내 모으는 중
+    await w.close()
+    assert len(pool.rows) == 3 and pool.touched == ["k"]
