@@ -1,0 +1,15 @@
+# SearXNG — 게이트웨이 웹 검색용 (spec §8.5.2). 127.0.0.1에서만 듣고 JSON API만 쓴다
+use_default_settings: true
+general:
+  instance_name: "SERAPI search"
+search:
+  safe_search: 1
+  formats:
+    - html
+    - json
+server:
+  # secret_key는 compose의 SEARXNG_SECRET 환경변수가 덮어쓴다
+  secret_key: "change-me-overridden-by-env"
+  limiter: false
+  public_instance: false
+  image_proxy: false
