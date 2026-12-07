@@ -19,6 +19,7 @@ export default async function KeysPage() {
     created: fmt(k.created_at),
     lastUsed: fmt(k.last_used_at),
     enabled: !k.disabled_at,
+    recoverable: k.recoverable,
   }));
   return <KeyManager keys={keys} />;
 }

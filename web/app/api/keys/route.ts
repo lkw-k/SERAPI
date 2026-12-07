@@ -1,29 +1,11 @@
 import { listKeys, sql, type KeyRow } from "@/lib/db";
 import { generateKey, hashKey } from "@/lib/keys";
+import { readLimited } from "@/lib/body";
+import { passwordError, seal } from "@/lib/key-vault";
 import { jsonError, requireApiUser } from "@/lib/session";
 
-// 이름 50자면 충분 — 무제한으로 읽으면 요청 하나로 Node 힙이 터진다
+// 이름 50자 + 비밀번호 128자면 충분 — 무제한으로 읽으면 요청 하나로 Node 힙이 터진다
 const MAX_BODY_BYTES = 1024;
-
-/** 본문을 max 바이트까지만 읽는다. 넘으면 null (Content-Length 없는 chunked 전송 대비) */
-async function readLimited(req: Request, max: number): Promise<string | null> {
-  if (Number(req.headers.get("content-length")) > max) return null;
-  const reader = req.body?.getReader();
-  if (!reader) return "";
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > max) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
 
 export async function GET() {
   const u = await requireApiUser();
@@ -41,7 +23,7 @@ export async function POST(req: Request) {
   }
   const raw = await readLimited(req, MAX_BODY_BYTES);
   if (raw === null) return jsonError(413, "요청 본문이 너무 큽니다");
-  let body: { name?: unknown } | null = null;
+  let body: { name?: unknown; password?: unknown } | null = null;
   try {
     body = JSON.parse(raw);
   } catch {}
@@ -53,17 +35,25 @@ export async function POST(req: Request) {
     return jsonError(400, "키 이름에 쓸 수 없는 문자가 있습니다");
   }
 
+  // 비밀번호(선택)를 정하면 그 비밀번호로 암호화한 사본을 저장 → 나중에 다시 복사 (spec §4.1)
+  const password = body?.password === "" || body?.password == null ? null : body.password;
+  if (password !== null) {
+    const bad = passwordError(password);
+    if (bad) return jsonError(400, bad);
+  }
+
   const max = Number(process.env.MAX_KEYS_PER_USER) || 3;
   const key = generateKey();
+  const enc = password === null ? null : await seal(key, password as string);
   const row = await sql.begin(async (tx) => {
     // 같은 사용자의 동시 발급을 직렬화해 개수 제한을 지킨다 (spec §6)
     await tx`SELECT id FROM users WHERE id = ${u.id} FOR UPDATE`;
     const [{ count }] = await tx<{ count: number }[]>`
       SELECT count(*)::int AS count FROM api_keys WHERE user_id = ${u.id} AND revoked_at IS NULL`;
     if (count >= max) return null;
-    const [r] = await tx<Omit<KeyRow, "last_used_at" | "disabled_at">[]>`
-      INSERT INTO api_keys (user_id, name, prefix, key_hash)
-      VALUES (${u.id}, ${name}, ${key.slice(0, 8)}, ${hashKey(key)})
+    const [r] = await tx<Omit<KeyRow, "last_used_at" | "disabled_at" | "recoverable">[]>`
+      INSERT INTO api_keys (user_id, name, prefix, key_hash, key_enc)
+      VALUES (${u.id}, ${name}, ${key.slice(0, 8)}, ${hashKey(key)}, ${enc})
       RETURNING id, name, prefix, created_at`;
     return r;
   });

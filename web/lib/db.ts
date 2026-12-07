@@ -11,9 +11,10 @@ export type KeyRow = {
   created_at: Date;
   last_used_at: Date | null;
   disabled_at: Date | null;
+  recoverable: boolean; // 비밀번호로 다시 복사 가능 (spec §4.1)
 };
 
 export const listKeys = (userId: string) => sql<KeyRow[]>`
-  SELECT id, name, prefix, created_at, last_used_at, disabled_at FROM api_keys
+  SELECT id, name, prefix, created_at, last_used_at, disabled_at, key_enc IS NOT NULL AS recoverable FROM api_keys
   WHERE user_id = ${userId} AND revoked_at IS NULL
   ORDER BY created_at DESC`;
