@@ -8,6 +8,7 @@ const ERRORS: [number, string, string][] = [
   [400, "invalid_request", "요청 본문이 JSON 객체가 아님"],
   [401, "invalid_api_key", "키가 없거나 틀림"],
   [403, "key_revoked", "폐기된 키"],
+  [403, "key_disabled", "꺼 둔 키 (키 화면에서 다시 켜기)"],
   [403, "user_blocked", "차단된 계정"],
   [413, "request_too_large", "요청 본문이 너무 큼"],
   [429, "rate_limited", "분당 한도·동시 요청 초과 (Retry-After 초 후 재시도)"],

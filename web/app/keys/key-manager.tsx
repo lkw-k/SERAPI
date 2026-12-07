@@ -8,7 +8,7 @@ import { keyClipboard, snippets } from "@/lib/snippets";
 import { KEY_STORE } from "../chat/chat";
 import { Check, Copy, KeyRound, Plus, Shield, Trash, X } from "../_ui/icons";
 
-type Key = { id: string; name: string; prefix: string; created: string; lastUsed: string };
+type Key = { id: string; name: string; prefix: string; created: string; lastUsed: string; enabled: boolean };
 type Lang = keyof ReturnType<typeof snippets>;
 
 /** open 값에 맞춰 네이티브 <dialog>를 연다 (Esc·포커스 가두기는 브라우저가 처리) */
@@ -39,7 +39,8 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
   const [lang, setLang] = useState<Lang>("cURL");
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
 
-  const notify = (text: string) => setToast({ id: Date.now(), text });
+  const seq = useRef(0); // 같은 문구가 연달아 와도 토스트 애니메이션을 다시 돌리기 위한 key
+  const notify = (text: string) => setToast({ id: ++seq.current, text });
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 2600);
@@ -107,6 +108,15 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
     sessionStorage.setItem(KEY_STORE, data.key);
     setCreating(true);
     notify(`"${rotating.name}" 키를 재발급했습니다`);
+  }
+
+  async function toggle(k: Key) {
+    const ok = await call(`${BASE}/api/keys/${k.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: !k.enabled }),
+    });
+    if (ok) notify(`"${k.name}" 키를 ${k.enabled ? "껐습니다" : "켰습니다"} (1분 안에 반영)`);
   }
 
   async function copy(text: string, done: string) {
@@ -191,7 +201,7 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
                   <th>API 키</th>
                   <th>생성일</th>
                   <th>마지막 사용</th>
-                  <th>상태</th>
+                  <th>사용</th>
                   <th className="end">
                     <span className="sr-only">관리</span>
                   </th>
@@ -199,7 +209,7 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
               </thead>
               <tbody>
                 {shown.map((k) => (
-                  <tr key={k.id}>
+                  <tr key={k.id} className={k.enabled ? undefined : "off"}>
                     <td>
                       <strong>{k.name}</strong>
                     </td>
@@ -209,7 +219,18 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
                     <td className="small">{k.created}</td>
                     <td className="small">{k.lastUsed}</td>
                     <td>
-                      <span className="tag ok">활성</span>
+                      <label className="switch">
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          checked={k.enabled}
+                          onChange={() => toggle(k)}
+                          disabled={busy}
+                          aria-label={`${k.name} ${k.enabled ? "끄기" : "켜기"}`}
+                        />
+                        <span aria-hidden="true" />
+                        {k.enabled ? "켜짐" : "꺼짐"}
+                      </label>
                     </td>
                     <td className="end nowrap">
                       <button

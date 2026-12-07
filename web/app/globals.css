@@ -302,3 +302,4 @@ dialog.modal::backdrop { background: rgb(0 0 0 / 0.4); backdrop-filter: blur(4px
 .send.stop { background: var(--text); }
 .send.stop span { width: 14px; height: 14px; border-radius: 3px; background: var(--bg); }
 .chat-meta { display: flex; justify-content: space-between; gap: 12px; padding: 0 20px 12px; font-size: 11px; color: var(--muted); }
+.data tr.off td > :not(.switch) { opacity: 0.45; transition: opacity 0.3s var(--ease); }

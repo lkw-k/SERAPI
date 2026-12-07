@@ -47,8 +47,8 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
              count(l.id)::int AS requests, ${tokens} AS tokens
       FROM users u LEFT JOIN usage_logs l ON l.user_id = u.id AND l.ts >= ${since}
       GROUP BY u.id ORDER BY tokens DESC, u.email LIMIT 200`,
-    sql<{ id: string; prefix: string; name: string; email: string; revoked: boolean; last_used_at: Date | null; requests: number; tokens: number }[]>`
-      SELECT k.id::text, k.prefix, k.name, u.email, k.revoked_at IS NOT NULL AS revoked, k.last_used_at,
+    sql<{ id: string; prefix: string; name: string; email: string; revoked: boolean; disabled: boolean; last_used_at: Date | null; requests: number; tokens: number }[]>`
+      SELECT k.id::text, k.prefix, k.name, u.email, k.revoked_at IS NOT NULL AS revoked, k.disabled_at IS NOT NULL AS disabled, k.last_used_at,
              count(l.id)::int AS requests, ${tokens} AS tokens
       FROM api_keys k JOIN users u ON u.id = k.user_id
       LEFT JOIN usage_logs l ON l.key_id = k.id AND l.ts >= ${since}
@@ -192,6 +192,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                   <tr key={k.id}>
                     <td>
                       <code>{k.prefix}…</code> {k.revoked && <span className="tag">폐기됨</span>}
+                      {!k.revoked && k.disabled && <span className="tag">꺼짐</span>}
                     </td>
                     <td>{k.name}</td>
                     <td>{k.email}</td>
