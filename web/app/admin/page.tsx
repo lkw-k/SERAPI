@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { sql } from "@/lib/db";
 import { adminEnabled, isAdmin } from "@/lib/admin";
+import { Lock } from "../_ui/icons";
 import { login, logout } from "./actions";
 
 export const metadata = { title: "관리자 · SERAPI" };
@@ -60,9 +61,12 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   ]);
 
   return (
-    <div className="admin">
-      <header className="admin-head">
-        <h1>사용량</h1>
+    <main className="page">
+      <header className="page-head">
+        <div>
+          <h1>사용량</h1>
+          <p>관리자 · 날짜 기준 한국 시간</p>
+        </div>
         <nav aria-label="기간" className="periods">
           {PERIODS.map((p) => (
             <Link key={p} href={`/admin?days=${p}`} aria-current={p === days ? "page" : undefined}>
@@ -71,13 +75,13 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           ))}
         </nav>
         <form action={logout}>
-          <button type="submit" className="quiet">
+          <button type="submit" className="btn btn-soft">
             관리자 로그아웃
           </button>
         </form>
       </header>
 
-      <dl className="stats">
+      <dl className="stats stagger">
         <div>
           <dt>요청</dt>
           <dd>{n(total.requests)}</dd>
@@ -100,8 +104,10 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         </div>
       </dl>
 
-      <section>
-        <h2>일별</h2>
+      <section className="card">
+        <div className="card-head">
+          <h2>일별</h2>
+        </div>
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -128,8 +134,10 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         </div>
       </section>
 
-      <section>
-        <h2>학생별</h2>
+      <section className="card">
+        <div className="card-head">
+          <h2>학생별</h2>
+        </div>
         {byUser.length === 0 ? (
           <p className="empty">아직 로그인한 학생이 없습니다.</p>
         ) : (
@@ -160,8 +168,10 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         )}
       </section>
 
-      <section>
-        <h2>키별</h2>
+      <section className="card">
+        <div className="card-head">
+          <h2>키별</h2>
+        </div>
         {byKey.length === 0 ? (
           <p className="empty">아직 발급된 키가 없습니다.</p>
         ) : (
@@ -196,8 +206,10 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         )}
       </section>
 
-      <section>
-        <h2>최근 요청 50개</h2>
+      <section className="card">
+        <div className="card-head">
+          <h2>최근 요청 50개</h2>
+        </div>
         {recent.length === 0 ? (
           <p className="empty">아직 API 요청이 없습니다.</p>
         ) : (
@@ -235,24 +247,44 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           </div>
         )}
       </section>
-    </div>
+    </main>
   );
 }
 
 function LoginForm({ failed }: { failed: boolean }) {
   return (
-    <div className="narrow">
-      <h1>관리자</h1>
-      <form action={login} className="stack">
-        <label htmlFor="password">비밀번호</label>
-        <input id="password" name="password" type="password" autoComplete="current-password" required autoFocus />
-        {failed && (
-          <p role="alert" className="error">
-            비밀번호가 맞지 않습니다.
-          </p>
-        )}
-        <button type="submit">들어가기</button>
-      </form>
-    </div>
+    <main className="auth">
+      <div className="orb a" />
+      <div className="orb b" />
+      <div className="auth-card">
+        <div className="auth-icon">
+          <Lock size={24} />
+        </div>
+        <h1>관리자</h1>
+        <p>사용량 대시보드에 들어가려면 비밀번호를 입력하세요.</p>
+        <form action={login}>
+          <div className="field">
+            <label htmlFor="password">비밀번호</label>
+            <input
+              id="password"
+              name="password"
+              type="password"
+              className="input"
+              autoComplete="current-password"
+              required
+              autoFocus
+            />
+          </div>
+          {failed && (
+            <p role="alert" className="error">
+              비밀번호가 맞지 않습니다.
+            </p>
+          )}
+          <button type="submit" className="btn btn-primary btn-lg">
+            들어가기
+          </button>
+        </form>
+      </div>
+    </main>
   );
 }
