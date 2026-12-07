@@ -182,6 +182,8 @@ WHERE k.key_hash = $1;
   - `errors` = `status >= 400`인 요청 수, `by_key`는 폐기된 키도 포함
 
 ## 7. 웹 페이지
+- 모든 경로는 기본 경로 `NEXT_PUBLIC_BASE_PATH`(`/team-aing/serapi`) 아래에 있다 (예: `/keys` → `/team-aing/serapi/keys`). GitHub OAuth 콜백은 `<웹 주소>/team-aing/serapi/api/auth/callback/github`
+
 | 경로 | 로그인 | 내용 |
 |---|---|---|
 | `/` | 불필요 | 로그인 카드: 서비스 소개 + "GitHub로 로그인" 버튼 (로그인 상태면 `/keys`로 리디렉션). 로그아웃은 상단 내비 |
@@ -326,7 +328,8 @@ WHERE k.key_hash = $1;
 | `AUTH_SECRET` | web | — | Auth.js 세션 암호화 키 (`npx auth secret`) |
 | `AUTH_GITHUB_ID` | web | — | GitHub OAuth App Client ID |
 | `AUTH_GITHUB_SECRET` | web | — | GitHub OAuth App Client secret |
-| `AUTH_URL` | web | — | 웹 외부 주소 (예: `https://<웹 도메인>`), 프록시 뒤라 필요 |
+| `AUTH_URL` | web | — | Auth.js 주소 = 웹 외부 주소 + 기본 경로 + `/api/auth` (예: `https://<웹 도메인>/team-aing/serapi/api/auth`). 경로에서 Auth.js basePath를 읽는다 |
+| `NEXT_PUBLIC_BASE_PATH` | web | `/team-aing/serapi` | 웹 기본 경로 (사용자 결정 2026-12-08). 빌드 시점 값 — 바꾸면 다시 빌드. `/`로 오면 이 경로로 리디렉션 |
 | `AUTH_TRUST_HOST` | web | `true` | 프록시(GSMSV) 헤더 신뢰 |
 | `ALLOWED_DOMAIN` | web | `gsm.hs.kr` | 로그인 허용 도메인 |
 | `MAX_KEYS_PER_USER` | web | `3` | 1인당 활성 키 수 |
@@ -373,5 +376,5 @@ WHERE k.key_hash = $1;
   - `https://<웹 도메인>` → `127.0.0.1:3000`
   - `https://<GSMSV 도메인>` → `127.0.0.1:8000` (SSE 응답 버퍼링 끄기)
 - GSMSV는 원래 `Host`를 보존하거나 `X-Forwarded-Host`를 넘겨야 한다 (Next 서버 액션의 Origin 검사 → 아니면 로그인 버튼이 "Invalid Server Actions request"로 실패. 안 되면 `next.config.ts`의 `experimental.serverActions.allowedOrigins`에 웹 도메인 추가)
-- GitHub OAuth App (github.com/settings/developers): Authorization callback URL `https://<웹 도메인>/api/auth/callback/github` (SSH 터널로 쓸 때는 `http://localhost:3000/api/auth/callback/github`)
+- GitHub OAuth App (github.com/settings/developers): Authorization callback URL `https://<웹 도메인>/team-aing/serapi/api/auth/callback/github` (SSH 터널로 쓸 때는 `http://localhost:3000/team-aing/serapi/api/auth/callback/github`)
 - 로컬 개발: compose로 `db`만 띄우고 web은 `npm run dev`, gateway는 `uv run uvicorn ...`
