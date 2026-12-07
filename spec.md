@@ -151,13 +151,14 @@ WHERE k.key_hash = $1;
 | 메서드·경로 | 설명 | 성공 | 실패 |
 |---|---|---|---|
 | `GET /api/keys` | 내 활성 키 목록 | 200 | 401, 403 |
-| `POST /api/keys` | 키 발급 | 201 | 400, 401, 403, 409, 415 |
+| `POST /api/keys` | 키 발급 | 201 | 400, 401, 403, 409, 413, 415 |
 | `DELETE /api/keys/:id` | 내 키 폐기 | 204 | 401, 403, 404 |
 | `GET /api/usage?days=7` | 내 사용량 | 200 | 400, 401, 403 |
 
 - `GET /api/keys` → `[{ "id", "name", "prefix", "created_at", "last_used_at" }]` (`created_at` 내림차순)
 - `POST /api/keys`
-  - 요청: `{ "name": "내 과제용" }` — 앞뒤 공백 제거 후 1~50자, 아니면 400
+  - 요청: `{ "name": "내 과제용" }` — 앞뒤 공백 제거 후 1~50자, 제어문자·짝 없는 서로게이트 없음, 아니면 400
+  - 본문 1KB 초과 → 413 (무제한으로 읽으면 요청 하나로 Node 힙이 터진다)
   - `Content-Type: application/json`이 아니면 415 — 같은 사이트(다른 `*.gsm.hs.kr`)의 form POST로 키를 발급시키는 CSRF 방지 (세션 쿠키가 `SameSite=Lax`라 same-site 요청은 막지 못함)
   - 처리 (트랜잭션)
     1. `SELECT id FROM users WHERE id = $1 FOR UPDATE` — 같은 사용자의 동시 발급 직렬화
@@ -226,6 +227,7 @@ WHERE k.key_hash = $1;
 
 - 요청 본문이 JSON 객체가 아니거나(`NaN`·`Infinity` 포함), `stream`이 있는데 boolean이 아니면 400 `invalid_request`
 - 업스트림의 4xx 응답(잘못된 모델명 등)은 상태 코드·본문을 그대로 전달. 단 401·403은 게이트웨이↔vLLM 설정(`UPSTREAM_API_KEY`) 오류라 502
+- 요청 본문 8MB 초과 → 413 `request_too_large`
 - 라우트 없음·메서드 불일치(404·405)도 OpenAI 스타일 에러 형식으로 응답
 - CORS 헤더를 붙이지 않는다 → 브라우저에서 직접 호출 차단 (키 노출 방지)
 
@@ -259,6 +261,8 @@ WHERE k.key_hash = $1;
   - 클라이언트가 원래 `include_usage`를 요청하지 않았으면 usage 전용 청크(`choices`가 빈 배열)는 전달하지 않는다
   - 클라이언트가 끊으면 업스트림 스트림을 닫고 status 499로 기록
   - 응답이 끝나거나 끊기면 업스트림 연결을 반드시 닫는다 (`StreamingResponse`의 background 작업 — 제너레이터의 `finally`는 끊김 시 실행되지 않을 수 있다)
+- non-stream도 클라이언트가 끊기면(1초 간격 확인) 업스트림 요청을 취소하고 499로 기록
+- 업스트림 4xx의 `Retry-After` 헤더는 그대로 전달
 - 업스트림 연결 실패·타임아웃·디코딩 오류·2xx/4xx 외 응답(3xx·5xx) → 502 `upstream_unavailable` (스트림 시작 후 실패는 스트림 종료로 처리하고 502로 기록)
 
 ### 8.6 사용량 기록
@@ -276,6 +280,7 @@ WHERE k.key_hash = $1;
 | HTTP | `code` | `type` | 상황 |
 |---|---|---|---|
 | 400 | `invalid_request` | `invalid_request_error` | 본문이 JSON 객체가 아님, `stream`이 boolean이 아님 |
+| 413 | `request_too_large` | `invalid_request_error` | 본문 8MB 초과 |
 | 401 | `invalid_api_key` | `authentication_error` | 키 없음·형식 오류·없는 키 |
 | 403 | `key_revoked` | `permission_error` | 폐기된 키 |
 | 403 | `user_blocked` | `permission_error` | 차단된 사용자 |
