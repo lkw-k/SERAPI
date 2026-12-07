@@ -10,6 +10,7 @@ _TYPES = {
     405: "invalid_request_error",
     401: "authentication_error",
     403: "permission_error",
+    413: "invalid_request_error",
     429: "rate_limit_error",
     502: "server_error",
     503: "server_error",
