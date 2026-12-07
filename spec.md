@@ -152,6 +152,7 @@ WHERE k.key_hash = $1;
 | `GET /api/keys` | 내 활성 키 목록 | 200 | 401, 403 |
 | `POST /api/keys` | 키 발급 | 201 | 400, 401, 403, 409, 413, 415 |
 | `DELETE /api/keys/:id` | 내 키 폐기 | 204 | 401, 403, 404 |
+| `POST /api/keys/:id/rotate` | 내 키 재발급 | 201 | 401, 403, 404, 415 |
 | `GET /api/usage?days=7` | 내 사용량 | 200 | 400, 401, 403 |
 
 - `GET /api/keys` → `[{ "id", "name", "prefix", "created_at", "last_used_at" }]` (`created_at` 내림차순)
@@ -168,6 +169,10 @@ WHERE k.key_hash = $1;
   - `UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`
   - 0행이면 404 (남의 키·없는 키·이미 폐기 모두 404 → 존재 여부 노출 방지)
   - `:id`가 uuid 형식이 아니면 404
+- `POST /api/keys/:id/rotate` (사용자 결정 2026-12-08: 원문은 다시 보여줄 수 없으므로 재발급으로 해결)
+  - 한 트랜잭션: 내 활성 키를 폐기(`DELETE`와 같은 조건, 0행이면 404) → 같은 이름으로 새 키 발급 → `POST /api/keys`와 같은 201 응답(원문 1회, `no-store`)
+  - 개수는 그대로라 `MAX_KEYS_PER_USER` 검사 없음. 예전 키는 게이트웨이 캐시 때문에 최대 1분 더 통과
+  - 본문 없음. 다른 사이트 폼으로 못 부르게 `Content-Type: application/json` 필수 (아니면 415)
 - `GET /api/usage?days=7`
   - `days`: 1~30 정수, 기본 7, 범위 밖이면 400
   - 날짜 기준 `Asia/Seoul`, 오늘 포함 최근 `days`일
@@ -187,7 +192,7 @@ WHERE k.key_hash = $1;
 | 경로 | 로그인 | 내용 |
 |---|---|---|
 | `/` | 불필요 | 로그인 카드: 서비스 소개 + "GitHub로 로그인" 버튼 (로그인 상태면 `/keys`로 리디렉션). 로그아웃은 상단 내비 |
-| `/keys` | 필요 | 키 목록(이름·접두사·생성일·마지막 사용), 발급 폼, 발급 모달 → 원문 1회 표시 + 복사(키 이름을 주석으로 함께: `# SERAPI 키 이름: <이름>` + `SERAPI_API_KEY=<키>`), 폐기 버튼(확인 모달 후), 빠른 시작 코드(curl·Python·JS, 방금 발급한 키는 메모리에서만 채움) |
+| `/keys` | 필요 | 키 목록(이름·접두사·생성일·마지막 사용), 발급 폼, 발급 모달 → 원문 1회 표시 + 복사(키 이름을 주석으로 함께: `# SERAPI 키 이름: <이름>` + `SERAPI_API_KEY=<키>`), 폐기·재발급 버튼(확인 모달 후, 재발급은 새 키를 발급 모달처럼 1회 표시), 빠른 시작 코드(curl·Python·JS, 방금 발급한 키는 메모리에서만 채움) |
 | `/chat` | 필요 | 채팅 (옛 llama-server `gpu-chat` 화면을 옮김): 브라우저가 학생 키로 게이트웨이 `/v1/chat/completions`를 stream 호출. 키는 입력하거나 방금 발급한 키를 `sessionStorage`(탭을 닫으면 사라짐)에서 가져온다. 생각(thinking) 켜기/끄기(`chat_template_kwargs.enable_thinking`), 생각 내용 접어서 표시, 중지, 새 대화, 지연·토큰 표시 |
 | `/docs` | 불필요 | `base_url`, 모델 이름, curl·Python(stream)·JavaScript `openai` SDK 예시, 제한값(+ reasoning 토큰 때문에 `max_tokens`를 넉넉히), 에러 코드 표, "브라우저 프론트엔드에 키를 넣지 말 것" 안내 |
 | `/usage` | 필요 | 최근 7일 일별 요청·토큰 표, 키별 합계 |
