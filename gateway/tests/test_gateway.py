@@ -8,7 +8,7 @@ import httpx
 import openai
 import pytest
 
-from app import auth
+from app import auth, reader
 from app.main import app
 
 GOOD, REVOKED, BLOCKED, OFF = "gsm-good", "gsm-revoked", "gsm-blocked", "gsm-off"
@@ -55,6 +55,7 @@ class Upstream:
         self.last_body = None
         self.search_mode = "ok"
         self.search_q = None
+        self.fetched = []
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         if self.mode == "down":
@@ -65,6 +66,19 @@ class Upstream:
         if self.mode == "badsse":
             body = 'data: {"usage": broken\n\n' + SSE
             return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+        if req.url.host == "e.com":  # 가짜 웹 페이지 (본문 읽기)
+            self.fetched.append(str(req.url))
+            if req.url.path == "/0":
+                html = (
+                    "<html><nav>메뉴</nav><script>evil()</script><p>본문 첫 문단 입니다</p></html>"
+                )
+                return httpx.Response(200, text=html, headers={"content-type": "text/html"})
+            if req.url.path == "/1":
+                return httpx.Response(302, headers={"location": "http://internal/secret"})
+            return httpx.Response(403)
+        if req.url.host == "internal":
+            self.fetched.append(str(req.url))
+            return httpx.Response(200, text="SECRET", headers={"content-type": "text/plain"})
         if req.url.host == "searx":  # 가짜 SearXNG (spec §8.5.2)
             self.search_q = req.url.params.get("q")
             if self.search_mode == "fail":
@@ -414,6 +428,11 @@ def searx(monkeypatch):
         search, "settings", dataclasses.replace(search.settings, searxng_url="http://searx")
     )
 
+    async def fake_resolve(host):  # 실제 DNS 대신: internal만 사설 주소
+        return ["10.0.0.5"] if host == "internal" else ["93.184.216.34"]
+
+    monkeypatch.setattr(reader, "_resolve", fake_resolve)
+
 
 def _sources(r):
     import base64
@@ -490,3 +509,26 @@ async def test_web_search_errors(upstream):
     assert off.status_code == 400 and off.json()["error"]["code"] == "web_search_unavailable"
     assert bad.status_code == 400 and bad.json()["error"]["code"] == "invalid_request"
     assert no.status_code == 200 and "web_search" not in upstream.last_body
+
+
+async def test_web_search_reads_pages_and_blocks_internal(upstream, searx):
+    body = {"model": "m", "messages": [{"role": "user", "content": "q"}], "web_search": True}
+    async with _client(GOOD) as c:
+        r = await c.post("/v1/chat/completions", json=body)
+    assert r.status_code == 200
+    system = upstream.last_body["messages"][0]["content"]
+    assert "본문 첫 문단 입니다" in system  # 본문을 읽어 요약 대신 넣음
+    assert "evil()" not in system and "메뉴" not in system
+    assert "SECRET" not in system  # 사설 주소로 가는 리다이렉트는 거부
+    assert sorted(upstream.fetched) == ["https://e.com/0", "https://e.com/1", "https://e.com/2"]
+
+
+async def test_reader_rejects_non_public_urls(monkeypatch):
+    async def resolve(host):
+        hosts = {"lo": ["127.0.0.1"], "v6": ["::1"], "meta": ["169.254.169.254"]}
+        return hosts.get(host, ["8.8.8.8"])
+
+    monkeypatch.setattr(reader, "_resolve", resolve)
+    for url in ["http://lo/", "http://v6/", "http://meta/", "file:///etc/passwd", "ftp://x/"]:
+        assert not await reader._public(url)
+    assert await reader._public("https://example.com/")

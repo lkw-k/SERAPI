@@ -25,6 +25,9 @@ class Settings:
     searxng_url: str = os.environ.get("SEARXNG_URL", "").rstrip("/")
     web_search_results: int = _int("WEB_SEARCH_RESULTS", 5)
     web_search_timeout_s: int = _int("WEB_SEARCH_TIMEOUT_S", 5)
+    web_fetch_pages: int = _int("WEB_FETCH_PAGES", 3)
+    web_fetch_chars: int = _int("WEB_FETCH_CHARS", 1500)
+    web_fetch_timeout_s: int = _int("WEB_FETCH_TIMEOUT_S", 4)
     cors_origins: tuple[str, ...] = tuple(
         o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()
     )
