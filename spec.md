@@ -206,7 +206,8 @@ WHERE k.key_hash = $1;
 - 로그인 필요 페이지에 세션이 없으면 `/`로 리디렉션
 - `/admin` (사용자 결정, 2026-12-08): GitHub 로그인과 별개로 `ADMIN_PASSWORD` 하나로 들어간다
   - 맞으면 `만료시각.HMAC(AUTH_SECRET)` 쿠키 (12시간, `HttpOnly`, `SameSite=Strict`, `Path=/admin`). 틀리면 1초 지연 후 다시 입력
-  - `ADMIN_PASSWORD`가 비어 있으면 `/admin`은 404. 비밀번호는 서버 `.env`에만 둔다. 20자 이상 무작위(`openssl rand -base64 24`)
+  - `ADMIN_PASSWORD`가 비어 있으면 `/admin`은 404. 비밀번호는 서버 `.env`에만 둔다 (값은 사용자가 지정)
+  - 로그아웃하면 그 전에 발급한 관리자 쿠키를 모두 무효로 한다 (웹 프로세스 메모리 기준 — 재시작 뒤엔 만료 시각까지 유효)
   - 대입 공격 차단: 최근 `ADMIN_LOGIN_LOCK_MIN`(기본 15)분 동안 실패가 `ADMIN_LOGIN_MAX_FAILS`(기본 10)번이면 그 시간 동안 맞는 비밀번호도 거부 (전체 기준 — GSMSV 중계로 모든 요청의 IP가 같다)
 - 모든 웹 응답 보안 헤더: `X-Frame-Options: DENY`, CSP `frame-ancestors 'none'; base-uri 'self'; object-src 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`
   - 읽기 전용 (키 강제 폐기·차단은 7단계 남은 작업). `users.is_admin`은 사용하지 않는다
@@ -423,6 +424,10 @@ WHERE k.key_hash = $1;
   - `https://serapi-api.https.gsmsv.site` → VM 8000 (게이트웨이, `NEXT_PUBLIC_GATEWAY_URL=https://serapi-api.https.gsmsv.site/v1`). VM당 서브도메인 2개까지라 둘 다 사용 중
   - 확인됨 (2026-12-08): GSMSV를 거쳐도 SSE가 버퍼링 없이 흐른다 (첫 토큰 0.4초)
   - `llama-server`는 compose 밖이라 재부팅 시 자동 시작되게 systemd 서비스(`Restart=always`)로 등록해야 한다
+- 서버 보안 (2026-12-08)
+  - 방화벽: 3000·8000은 GSMSV 중계(`10.0.0.117`)와 127.0.0.1에서만 받는다 — `deploy/firewall.sh` + 부팅 시 `deploy/serapi-firewall.service`. 중계 IP가 바뀌어 사이트가 안 열리면 `ss -tn`으로 새 IP를 확인해 서비스의 `PROXY_IP`를 고친다
+  - SSH: 비밀번호 로그인 끔, 키만 (`/etc/ssh/sshd_config.d/10-serapi.conf`: `PasswordAuthentication no`)
+  - 이미지 버전 고정: `searxng`는 태그+digest
 - GSMSV는 원래 `Host`를 보존하거나 `X-Forwarded-Host`를 넘겨야 한다 (Next 서버 액션의 Origin 검사 → 아니면 로그인 버튼이 "Invalid Server Actions request"로 실패. 안 되면 `next.config.ts`의 `experimental.serverActions.allowedOrigins`에 웹 도메인 추가)
 - GitHub OAuth App (github.com/settings/developers): Authorization callback URL `https://<웹 도메인>/team-aing/serapi/api/auth/callback/github` (SSH 터널로 쓸 때는 `http://localhost:3000/team-aing/serapi/api/auth/callback/github`)
 - 로컬 개발: compose로 `db`만 띄우고 web은 `npm run dev`, gateway는 `uv run uvicorn ...`
