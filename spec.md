@@ -393,7 +393,9 @@ WHERE k.key_hash = $1;
   - `db`: `postgres:17-alpine`, 데이터는 named volume. `db/migrations/`를 `/docker-entrypoint-initdb.d`에 마운트 → **빈 볼륨 첫 실행 때만** 자동 적용. 이후 마이그레이션은 `psql "$DATABASE_URL" -f db/migrations/000N_*.sql`
 - 외부 접속 (GSMSV HTTPS 중계)
   - `https://serapi.https.gsmsv.site` → VM 3000 (웹, 기본 경로 `/team-aing/serapi`)
-  - `https://<게이트웨이 서브도메인>.https.gsmsv.site` → VM 8000 (VM당 서브도메인 2개까지)
+  - `https://serapi-api.https.gsmsv.site` → VM 8000 (게이트웨이, `NEXT_PUBLIC_GATEWAY_URL=https://serapi-api.https.gsmsv.site/v1`). VM당 서브도메인 2개까지라 둘 다 사용 중
+  - 확인됨 (2026-12-08): GSMSV를 거쳐도 SSE가 버퍼링 없이 흐른다 (첫 토큰 0.4초)
+  - `llama-server`는 compose 밖이라 재부팅 시 자동 시작되게 systemd 서비스(`Restart=always`)로 등록해야 한다
 - GSMSV는 원래 `Host`를 보존하거나 `X-Forwarded-Host`를 넘겨야 한다 (Next 서버 액션의 Origin 검사 → 아니면 로그인 버튼이 "Invalid Server Actions request"로 실패. 안 되면 `next.config.ts`의 `experimental.serverActions.allowedOrigins`에 웹 도메인 추가)
 - GitHub OAuth App (github.com/settings/developers): Authorization callback URL `https://<웹 도메인>/team-aing/serapi/api/auth/callback/github` (SSH 터널로 쓸 때는 `http://localhost:3000/team-aing/serapi/api/auth/callback/github`)
 - 로컬 개발: compose로 `db`만 띄우고 web은 `npm run dev`, gateway는 `uv run uvicorn ...`

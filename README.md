@@ -2,7 +2,8 @@
 
 학교 서버의 Gemma 4 26B 모델을 **Google AI Studio처럼** 쓰게 하는 API 키 발급 서비스.
 
-- GitHub로 로그인 (학교 이메일 `@gsm.hs.kr`이 인증된 계정만) → API 키 발급 → OpenAI 호환 API로 학교 서버 모델 호출
+- GitHub로 로그인 (학교 이메일 `@gsm.hs.kr`이 인증된 계정만)
+- 웹: https://serapi.https.gsmsv.site/team-aing/serapi · API base_url: `https://serapi-api.https.gsmsv.site/v1` → API 키 발급 → OpenAI 호환 API로 학교 서버 모델 호출
 - 목적: 구현 방식 학습 (릴리즈용 아님) — 구조가 명확하고 각 부분을 설명할 수 있는 것을 우선
 - 학교 서버에 올리므로 배포 크기는 작게, 성능은 좋게
 
