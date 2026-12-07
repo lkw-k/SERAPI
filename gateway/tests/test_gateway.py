@@ -46,7 +46,7 @@ SSE = (
 
 
 class Upstream:
-    """가짜 vLLM. mode: ok | down | 500 | 404"""
+    """가짜 vLLM. mode: ok | down | badsse | <HTTP 상태 코드>"""
 
     def __init__(self):
         self.mode = "ok"
@@ -55,8 +55,11 @@ class Upstream:
     def __call__(self, req: httpx.Request) -> httpx.Response:
         if self.mode == "down":
             raise httpx.ConnectError("down")
-        if self.mode in ("500", "404"):
+        if self.mode.isdigit():
             return httpx.Response(int(self.mode), json={"error": {"message": self.mode}})
+        if self.mode == "badsse":
+            body = 'data: {"usage": broken\n\n' + SSE
+            return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
         if req.url.path == "/v1/models":
             return httpx.Response(200, json={"object": "list", "data": [{"id": "m"}]})
         self.last_body = json.loads(req.content)
@@ -71,6 +74,8 @@ def upstream(monkeypatch):
 
     async def fake_fetch(_pool, key_hash):
         calls.append(key_hash)
+        if key_hash == hashlib.sha256(b"gsm-dbdown").hexdigest():
+            raise OSError("db down")
         return KEYS.get(key_hash)
 
     monkeypatch.setattr(auth, "fetch_key", fake_fetch)
@@ -187,3 +192,47 @@ async def test_upstream_4xx_passthrough(upstream, stream):
     async with _client(GOOD) as c:
         r = await c.post("/v1/chat/completions", json={"model": "x", "stream": stream})
     assert r.status_code == 404 and r.json() == {"error": {"message": "404"}}
+
+
+@pytest.mark.parametrize("header", [f"bearer {GOOD}", f"Bearer  {GOOD} "])
+async def test_bearer_case_and_spaces(upstream, header):
+    async with _client() as c:
+        r = await c.get("/v1/models", headers={"Authorization": header})
+    assert r.status_code == 200
+
+
+async def test_db_error_503_not_cached(upstream):
+    async with _client("gsm-dbdown") as c:
+        r1 = await c.get("/v1/models")
+        r2 = await c.get("/v1/models")
+    assert r1.status_code == 503 and r1.json()["error"]["code"] == "db_unavailable"
+    assert r2.status_code == 503 and len(upstream.fetch_calls) == 2  # 실패는 캐시하지 않음
+
+
+@pytest.mark.parametrize("raw", [b'{"model":"m","x":NaN}', b'{"model":"m","stream":"true"}'])
+async def test_invalid_body_400(upstream, raw):
+    async with _client(GOOD) as c:
+        r = await c.post("/v1/chat/completions", content=raw)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_request"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("mode", ["302", "401", "403"])
+async def test_upstream_redirect_or_auth_is_502(upstream, mode, stream):
+    upstream.mode = mode
+    async with _client(GOOD) as c:
+        r = await c.post("/v1/chat/completions", json={"model": "m", "stream": stream})
+    assert r.status_code == 502
+
+
+async def test_broken_sse_line_does_not_kill_stream(upstream):
+    upstream.mode = "badsse"
+    async with _client(GOOD) as c:
+        r = await c.post("/v1/chat/completions", json={"model": "m", "stream": True})
+    assert r.status_code == 200 and r.text.rstrip().endswith("data: [DONE]")
+
+
+async def test_405_openai_format(upstream):
+    async with _client(GOOD) as c:
+        r = await c.get("/v1/chat/completions")
+    assert r.status_code == 405 and r.json()["error"]["code"] == "method_not_allowed"

@@ -2,9 +2,12 @@
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 
 _TYPES = {
     400: "invalid_request_error",
+    404: "invalid_request_error",
+    405: "invalid_request_error",
     401: "authentication_error",
     403: "permission_error",
     429: "rate_limit_error",
@@ -19,8 +22,23 @@ class APIError(Exception):
 
 
 async def api_error_handler(_: Request, e: APIError) -> JSONResponse:
-    body = {"error": {"message": e.message, "type": _TYPES[e.status], "code": e.code}}
+    body = {
+        "error": {
+            "message": e.message,
+            "type": _TYPES.get(e.status, "server_error"),
+            "code": e.code,
+        }
+    }
     return JSONResponse(body, status_code=e.status, headers=e.headers)
+
+
+_HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
+
+
+async def http_error_handler(request: Request, e: HTTPException) -> JSONResponse:
+    """FastAPI 기본 404·405 등도 OpenAI 형식으로 (spec §8.2)"""
+    code = _HTTP_CODES.get(e.status_code, "http_error")
+    return await api_error_handler(request, APIError(e.status_code, code, str(e.detail), e.headers))
 
 
 def upstream_unavailable() -> APIError:
