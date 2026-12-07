@@ -190,8 +190,13 @@ WHERE k.key_hash = $1;
 | `/docs` | 불필요 | `base_url`, 모델 이름, curl 예시, Python `openai` SDK 예시(stream 포함), 제한값, 에러 코드 표, "브라우저 프론트엔드에 키를 넣지 말 것" 안내 |
 | `/usage` | 필요 | 최근 7일 일별 요청·토큰 표, 키별 합계 |
 | `/denied` | 불필요 | 로그인 거부 안내 (`gsm.hs.kr` 계정만 가능 / 차단된 계정) |
+| `/admin` | 관리자 비밀번호 | 기간(오늘·7·30·90일)별 요청·입력/출력 토큰·오류 합계, 일별 표, 학생별·키별 사용량, 최근 요청 50개 |
 
 - 로그인 필요 페이지에 세션이 없으면 `/`로 리디렉션
+- `/admin` (사용자 결정, 2026-12-08): 구글 로그인과 별개로 `ADMIN_PASSWORD` 하나로 들어간다
+  - 맞으면 `만료시각.HMAC(AUTH_SECRET)` 쿠키 (12시간, `HttpOnly`, `SameSite=Strict`, `Path=/admin`). 틀리면 1초 지연 후 다시 입력
+  - `ADMIN_PASSWORD`가 비어 있으면 `/admin`은 404. 비밀번호는 서버 `.env`에만 둔다
+  - 읽기 전용 (키 강제 폐기·차단은 7단계 남은 작업). `users.is_admin`은 사용하지 않는다
 - 서버 컴포넌트 기본, 상호작용(발급·폐기·복사)만 클라이언트 컴포넌트
 - `/docs` 예시 (값은 `NEXT_PUBLIC_GATEWAY_URL`, `NEXT_PUBLIC_MODEL_ID`에서)
   ```bash
