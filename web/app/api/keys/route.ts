@@ -61,7 +61,7 @@ export async function POST(req: Request) {
     const [{ count }] = await tx<{ count: number }[]>`
       SELECT count(*)::int AS count FROM api_keys WHERE user_id = ${u.id} AND revoked_at IS NULL`;
     if (count >= max) return null;
-    const [r] = await tx<Omit<KeyRow, "last_used_at">[]>`
+    const [r] = await tx<Omit<KeyRow, "last_used_at" | "disabled_at">[]>`
       INSERT INTO api_keys (user_id, name, prefix, key_hash)
       VALUES (${u.id}, ${name}, ${key.slice(0, 8)}, ${hashKey(key)})
       RETURNING id, name, prefix, created_at`;

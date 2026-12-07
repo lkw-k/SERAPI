@@ -11,7 +11,7 @@ from app.config import settings
 from app.errors import APIError
 
 _QUERY = """
-SELECT k.id, k.user_id, k.revoked_at, u.is_blocked
+SELECT k.id, k.user_id, k.revoked_at, k.disabled_at, u.is_blocked
 FROM api_keys k JOIN users u ON u.id = k.user_id
 WHERE k.key_hash = $1
 """
@@ -23,6 +23,7 @@ class Key:
     user_id: object
     revoked: bool
     blocked: bool
+    disabled: bool = False
 
 
 # key_hash -> (만료 시각, Key | None). 없는 키도 캐시해 무작위 대입 시 DB를 보호한다
@@ -33,7 +34,13 @@ async def fetch_key(pool, key_hash: str) -> Key | None:
     row = await pool.fetchrow(_QUERY, key_hash)
     if row is None:
         return None
-    return Key(row["id"], row["user_id"], row["revoked_at"] is not None, row["is_blocked"])
+    return Key(
+        row["id"],
+        row["user_id"],
+        row["revoked_at"] is not None,
+        row["is_blocked"],
+        row["disabled_at"] is not None,
+    )
 
 
 async def lookup(pool, key_hash: str) -> Key | None:
@@ -63,6 +70,8 @@ async def require_key(request: Request) -> Key:
         raise APIError(401, "invalid_api_key", "Invalid API key.")
     if key.revoked:
         raise APIError(403, "key_revoked", "This API key has been revoked.")
+    if key.disabled:
+        raise APIError(403, "key_disabled", "This API key is turned off.")
     if key.blocked:
         raise APIError(403, "user_blocked", "This user has been blocked.")
     return key
