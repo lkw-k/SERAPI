@@ -67,7 +67,7 @@
 
 ## 3단계 — 웹: 로그인 + 키 관리
 - 작업
-  - `web/` Next.js(App Router) + Auth.js Google provider
+  - `web/` Next.js(App Router) + Auth.js Google provider → 2026-12-08 GitHub provider로 변경 (학교 이메일 인증 확인)
   - signIn 콜백 서버 검증 (`hd`, `email_verified`, 이메일 도메인), `users` upsert
   - `/api/keys` GET·POST·DELETE, `/keys` 페이지 (발급 직후 원문 1회 표시)
   - `/docs` 사용법 페이지 (spec §7, 4단계 확인의 전제) — 리뷰 후 추가

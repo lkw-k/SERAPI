@@ -4,12 +4,12 @@
 > 표기: **[가정]** 은 확정되지 않은 결정이다. 바뀌면 이 문서를 먼저 고치고 코드를 고친다.
 
 ## 1. 개요
-- 학교 서버의 Gemma 4 26B 모델을 학교 구글 계정으로 발급한 API 키로 호출하게 하는 서비스
+- 학교 서버의 Gemma 4 26B 모델을 GitHub 로그인(학교 이메일 인증 계정)으로 발급한 API 키로 호출하게 하는 서비스
 - 구성 요소 3개 + DB 1개
 
 | 구성 요소 | 위치 | 역할 |
 |---|---|---|
-| 웹 (`web/`) | 학교 서버 | 구글 로그인, 키 발급·목록·폐기, 사용법 문서, 사용량 (프론트 페이지 + 백엔드 API 라우트) |
+| 웹 (`web/`) | 학교 서버 | GitHub 로그인, 키 발급·목록·폐기, 사용법 문서, 사용량 (프론트 페이지 + 백엔드 API 라우트) |
 | 게이트웨이 (`gateway/`) | 학교 서버 | 키 검증, 속도 제한, vLLM 중계, 사용량 기록 |
 | vLLM | 학교 서버 | 모델 서빙 (OpenAI 호환) **[가정]** |
 | Postgres | 학교 서버 (Docker) | 사용자·키 해시·사용량. 웹과 게이트웨이가 공유 **[가정]** |
@@ -33,7 +33,7 @@
 SERAPI/
 ├── web/                  # Next.js App Router + Auth.js (standalone 빌드)
 │   ├── Dockerfile
-│   ├── auth.ts           # Auth.js 설정 (Google provider, signIn 검증)
+│   ├── auth.ts           # Auth.js 설정 (GitHub provider, 학교 이메일 검증)
 │   ├── lib/              # db.ts(postgres 클라이언트), keys.ts(키 생성·해시), domain.ts(도메인 검증), session.ts, *.test.ts
 │   └── app/
 │       ├── page.tsx              # /       소개 + 로그인
@@ -68,14 +68,13 @@ SERAPI/
 ```
 
 ## 3. 인증 (웹)
-- Auth.js v5 (`next-auth@5`) Google provider, 세션 전략 JWT (DB 어댑터 미사용)
-- authorization param: `hd=gsm.hs.kr`, `prompt=select_account`
-  - `hd`는 구글 로그인 화면의 **힌트일 뿐** → 우회 가능하므로 서버에서 다시 검증한다
-- `signIn` 콜백 서버 검증 — 아래 3개 모두 참이어야 통과
-  1. `profile.hd === "gsm.hs.kr"`
-  2. `profile.email_verified === true`
-  3. `profile.email`이 `@gsm.hs.kr`로 끝남 (소문자 비교)
-- 실패하면 `false` 대신 `"/denied"`를 반환해 안내 페이지로 보낸다
+- Auth.js v5 (`next-auth@5`) **GitHub provider** (사용자 결정 2026-12-08, 구글에서 변경), 세션 전략 JWT (DB 어댑터 미사용)
+- scope `read:user user:email` → 로그인 시 `GET https://api.github.com/user/emails`(access token)로 이메일 목록 조회
+- 학교 학생 판정 — `verified === true`이고 `@gsm.hs.kr`로 끝나는(소문자 비교) 이메일이 하나라도 있어야 통과
+  - GitHub 공개 프로필 이메일(`profile.email`)은 학생이 임의로 고를 수 있어 믿지 않는다. 인증 여부는 GitHub가 확인한 값만 쓴다
+  - 학생은 GitHub 설정(Settings → Emails)에서 학교 이메일을 추가·인증해야 한다 (기본 이메일일 필요는 없음)
+- 실패하면 `"/denied?reason=email"`을 반환해 안내 페이지로 보낸다 (학교 이메일 추가 방법 안내)
+- 통과한 학교 이메일이 사용자 식별자: `jwt` 콜백에서 `token.email`을 학교 이메일로 바꾼다 (GitHub 기본 이메일과 다를 수 있음)
 - 통과하면 `users` upsert (`email` 기준, `name`·`image`·`last_login_at` 갱신)
   - `is_blocked = true`이면 `"/denied?reason=blocked"` 반환
 - 도메인은 `ALLOWED_DOMAIN` 환경변수 (기본 `gsm.hs.kr`)
@@ -185,15 +184,15 @@ WHERE k.key_hash = $1;
 ## 7. 웹 페이지
 | 경로 | 로그인 | 내용 |
 |---|---|---|
-| `/` | 불필요 | 서비스 소개, "학교 계정으로 로그인" 버튼 (로그인 상태면 `/keys`로 이동 링크 + 로그아웃 버튼) |
+| `/` | 불필요 | 서비스 소개, "GitHub로 로그인" 버튼 (로그인 상태면 `/keys`로 이동 링크 + 로그아웃 버튼) |
 | `/keys` | 필요 | 키 목록(이름·접두사·생성일·마지막 사용), 발급 폼, 발급 직후 원문 1회 표시 + 복사, 폐기 버튼(확인 후) |
 | `/docs` | 불필요 | `base_url`, 모델 이름, curl 예시, Python `openai` SDK 예시(stream 포함), 제한값, 에러 코드 표, "브라우저 프론트엔드에 키를 넣지 말 것" 안내 |
 | `/usage` | 필요 | 최근 7일 일별 요청·토큰 표, 키별 합계 |
-| `/denied` | 불필요 | 로그인 거부 안내 (`gsm.hs.kr` 계정만 가능 / 차단된 계정) |
+| `/denied` | 불필요 | 로그인 거부 안내 (GitHub에 인증된 `@gsm.hs.kr` 이메일 필요 + 추가 방법 / 차단된 계정) |
 | `/admin` | 관리자 비밀번호 | 기간(오늘·7·30·90일)별 요청·입력/출력 토큰·오류 합계, 일별 표, 학생별·키별 사용량, 최근 요청 50개 |
 
 - 로그인 필요 페이지에 세션이 없으면 `/`로 리디렉션
-- `/admin` (사용자 결정, 2026-12-08): 구글 로그인과 별개로 `ADMIN_PASSWORD` 하나로 들어간다
+- `/admin` (사용자 결정, 2026-12-08): GitHub 로그인과 별개로 `ADMIN_PASSWORD` 하나로 들어간다
   - 맞으면 `만료시각.HMAC(AUTH_SECRET)` 쿠키 (12시간, `HttpOnly`, `SameSite=Strict`, `Path=/admin`). 틀리면 1초 지연 후 다시 입력
   - `ADMIN_PASSWORD`가 비어 있으면 `/admin`은 404. 비밀번호는 서버 `.env`에만 둔다
   - 읽기 전용 (키 강제 폐기·차단은 7단계 남은 작업). `users.is_admin`은 사용하지 않는다
@@ -325,8 +324,8 @@ WHERE k.key_hash = $1;
 | `DATABASE_URL` | web, gateway | — | Postgres 접속 URL (compose에서는 `postgres://serapi:<비밀번호>@127.0.0.1:5432/serapi`) |
 | `POSTGRES_PASSWORD` | db | — | Postgres 비밀번호 (compose) |
 | `AUTH_SECRET` | web | — | Auth.js 세션 암호화 키 (`npx auth secret`) |
-| `AUTH_GOOGLE_ID` | web | — | 구글 OAuth 클라이언트 ID |
-| `AUTH_GOOGLE_SECRET` | web | — | 구글 OAuth 클라이언트 시크릿 |
+| `AUTH_GITHUB_ID` | web | — | GitHub OAuth App Client ID |
+| `AUTH_GITHUB_SECRET` | web | — | GitHub OAuth App Client secret |
 | `AUTH_URL` | web | — | 웹 외부 주소 (예: `https://<웹 도메인>`), 프록시 뒤라 필요 |
 | `AUTH_TRUST_HOST` | web | `true` | 프록시(GSMSV) 헤더 신뢰 |
 | `ALLOWED_DOMAIN` | web | `gsm.hs.kr` | 로그인 허용 도메인 |
@@ -374,5 +373,5 @@ WHERE k.key_hash = $1;
   - `https://<웹 도메인>` → `127.0.0.1:3000`
   - `https://<GSMSV 도메인>` → `127.0.0.1:8000` (SSE 응답 버퍼링 끄기)
 - GSMSV는 원래 `Host`를 보존하거나 `X-Forwarded-Host`를 넘겨야 한다 (Next 서버 액션의 Origin 검사 → 아니면 로그인 버튼이 "Invalid Server Actions request"로 실패. 안 되면 `next.config.ts`의 `experimental.serverActions.allowedOrigins`에 웹 도메인 추가)
-- 구글 OAuth 승인된 리디렉션 URI: `https://<웹 도메인>/api/auth/callback/google`
+- GitHub OAuth App (github.com/settings/developers): Authorization callback URL `https://<웹 도메인>/api/auth/callback/github` (SSH 터널로 쓸 때는 `http://localhost:3000/api/auth/callback/github`)
 - 로컬 개발: compose로 `db`만 띄우고 web은 `npm run dev`, gateway는 `uv run uvicorn ...`
