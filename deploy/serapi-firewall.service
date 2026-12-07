@@ -1,0 +1,13 @@
+# 재부팅 때 deploy/firewall.sh 다시 적용 — /etc/systemd/system/에 복사 후 systemctl enable serapi-firewall
+[Unit]
+Description=SERAPI firewall (3000/8000 only from GSMSV proxy)
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PROXY_IP=10.0.0.117
+ExecStart=/bin/sh /home/ubuntu/serapi/deploy/firewall.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

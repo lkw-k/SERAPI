@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { parseSSE } from "@/lib/chat-stream";
+import { linkify } from "@/lib/linkify";
 import { Arrow, KeyRound, Sparkles, X } from "../_ui/icons";
 
 type Source = { title: string; url: string };
@@ -182,7 +183,7 @@ export default function Chat({ baseUrl, model }: { baseUrl: string; model: strin
                     <p>{m.reasoning}</p>
                   </details>
                 )}
-                {m.content || (streaming && i === msgs.length - 1 ? <span className="dots" aria-label="답변 중" /> : null)}
+                {m.content ? <Linked text={m.content} /> : streaming && i === msgs.length - 1 ? <span className="dots" aria-label="답변 중" /> : null}
                 {m.sources && (
                   <ol className="sources" aria-label="출처">
                     {m.sources.map((s) => (
@@ -253,4 +254,16 @@ function decodeSources(h: string | null): Source[] | undefined {
   } catch {
     return;
   }
+}
+
+function Linked({ text }: { text: string }) {
+  return linkify(text).map((s, i) =>
+    s.href ? (
+      <a key={i} href={s.href} target="_blank" rel="noopener noreferrer">
+        {s.text}
+      </a>
+    ) : (
+      s.text
+    ),
+  );
 }

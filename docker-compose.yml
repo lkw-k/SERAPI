@@ -31,7 +31,8 @@ services:
 
   # 웹 검색 엔진 (spec §8.5.2). 127.0.0.1:8888, 게이트웨이만 호출
   searxng:
-    image: searxng/searxng:latest
+    # 버전 고정 (공급망: latest가 몰래 바뀌지 않게). 올릴 때 태그·digest를 같이 바꾼다
+    image: searxng/searxng:2026.12.6-410179429@sha256:649ac027b32c7175cd21f7dfb52d2aac208a4366d8fdb5df9861320b8c377581
     network_mode: host
     environment:
       # 이미지가 granian으로 돌아서 SEARXNG_BIND_ADDRESS는 안 먹는다 → GRANIAN_*로 지정
