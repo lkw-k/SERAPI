@@ -10,9 +10,10 @@ export type KeyRow = {
   prefix: string;
   created_at: Date;
   last_used_at: Date | null;
+  disabled_at: Date | null;
 };
 
 export const listKeys = (userId: string) => sql<KeyRow[]>`
-  SELECT id, name, prefix, created_at, last_used_at FROM api_keys
+  SELECT id, name, prefix, created_at, last_used_at, disabled_at FROM api_keys
   WHERE user_id = ${userId} AND revoked_at IS NULL
   ORDER BY created_at DESC`;

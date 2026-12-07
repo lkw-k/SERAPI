@@ -21,7 +21,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/keys/[id]/rotat
       WHERE id = ${id} AND user_id = ${u.id} AND revoked_at IS NULL
       RETURNING name`;
     if (!old) return null;
-    const [r] = await tx<Omit<KeyRow, "last_used_at">[]>`
+    const [r] = await tx<Omit<KeyRow, "last_used_at" | "disabled_at">[]>`
       INSERT INTO api_keys (user_id, name, prefix, key_hash)
       VALUES (${u.id}, ${old.name}, ${key.slice(0, 8)}, ${hashKey(key)})
       RETURNING id, name, prefix, created_at`;
