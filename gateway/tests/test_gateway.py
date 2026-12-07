@@ -534,3 +534,19 @@ async def test_reader_rejects_non_public_urls(monkeypatch):
     for url in ["http://lo/", "http://v6/", "http://meta/", "file:///etc/passwd", "ftp://x/"]:
         assert not await reader._public(url)
     assert await reader._public("https://example.com/")
+
+
+def test_reader_checks_connected_ip():
+    class Stream:
+        def __init__(self, ip):
+            self.ip = ip
+
+        def get_extra_info(self, name):
+            return (self.ip, 80) if name == "server_addr" else None
+
+    def resp(ip):
+        return httpx.Response(200, extensions={"network_stream": Stream(ip)})
+
+    assert not reader._connected_public(resp("10.0.0.187"))  # DNS rebinding으로 내부에 붙은 경우
+    assert not reader._connected_public(resp("127.0.0.1"))
+    assert reader._connected_public(resp("93.184.216.34"))

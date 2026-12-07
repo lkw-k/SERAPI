@@ -87,9 +87,7 @@ async def _resolve(host: str) -> list[str]:
 
 
 async def _public(url: str) -> bool:
-    """http(s)이고 호스트가 공인 주소로만 풀리는지 (SSRF 방지).
-    shortcut: 확인과 접속 사이 DNS가 바뀌는(rebinding) 경우는 못 막음,
-    필요하면 확인한 IP로 직접 접속하게 바꾼다"""
+    """http(s)이고 호스트가 공인 주소로만 풀리는지 (SSRF 방지, 접속 전 1차 확인)"""
     u = urlsplit(url)
     if u.scheme not in ("http", "https") or not u.hostname:
         return False
@@ -100,6 +98,13 @@ async def _public(url: str) -> bool:
     return bool(addrs) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addrs)
 
 
+def _connected_public(r: httpx.Response) -> bool:
+    """실제로 접속한 IP가 공인 주소인지 (접속 후 2차 확인). 테스트의 가짜 전송엔 소켓이 없어 통과"""
+    stream = r.extensions.get("network_stream")
+    addr = stream.get_extra_info("server_addr") if stream else None
+    return addr is None or ipaddress.ip_address(addr[0].split("%")[0]).is_global
+
+
 async def _fetch(http: httpx.AsyncClient, url: str) -> str:
     for _ in range(MAX_REDIRECTS + 1):
         if not await _public(url):
@@ -107,6 +112,8 @@ async def _fetch(http: httpx.AsyncClient, url: str) -> str:
         async with http.stream(
             "GET", url, headers=HEADERS, timeout=settings.web_fetch_timeout_s
         ) as r:
+            if not _connected_public(r):
+                return ""  # DNS rebinding: 확인 뒤 사설 주소로 바뀌었으면 본문을 안 읽는다
             if r.is_redirect and r.headers.get("location"):
                 url = urljoin(url, r.headers["location"])
                 continue

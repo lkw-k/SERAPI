@@ -1,11 +1,11 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { checkPassword, clearAdminSession, setAdminSession } from "@/lib/admin";
+import { clearAdminSession, setAdminSession, tryLogin } from "@/lib/admin";
 
 export async function login(form: FormData) {
   const password = form.get("password");
-  if (typeof password !== "string" || !checkPassword(password)) {
+  if (typeof password !== "string" || !tryLogin(password)) {
     await new Promise((r) => setTimeout(r, 1000)); // 비밀번호 대입 속도를 늦춘다
     redirect("/admin?error=1");
   }
