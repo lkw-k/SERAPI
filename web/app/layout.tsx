@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { auth, signOut } from "@/auth";
+import { BASE } from "@/lib/base";
 import { Sparkles } from "./_ui/icons";
 import "./globals.css";
 
@@ -42,7 +43,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <form
                   action={async () => {
                     "use server";
-                    await signOut({ redirectTo: "/" });
+                    await signOut({ redirectTo: `${BASE}/` });
                   }}
                 >
                   <button type="submit" className="btn btn-ghost">

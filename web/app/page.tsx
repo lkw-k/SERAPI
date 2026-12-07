@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth, signIn } from "@/auth";
+import { BASE } from "@/lib/base";
 import { GitHub, KeyRound } from "./_ui/icons";
 
 export default async function Home() {
@@ -23,7 +24,7 @@ export default async function Home() {
           <form
             action={async () => {
               "use server";
-              await signIn("github", { redirectTo: "/keys" });
+              await signIn("github", { redirectTo: `${BASE}/keys` });
             }}
           >
             <button type="submit" className="btn btn-dark btn-lg">

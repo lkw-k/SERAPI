@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { BASE } from "@/lib/base";
 import { keyClipboard, snippets } from "@/lib/snippets";
 import { Check, Copy, KeyRound, Plus, Shield, Trash, X } from "../_ui/icons";
 
@@ -72,7 +73,7 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
 
   async function issue(e: React.FormEvent) {
     e.preventDefault();
-    const data = await call("/api/keys", {
+    const data = await call(`${BASE}/api/keys`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name }),
@@ -84,7 +85,7 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
 
   async function revoke() {
     if (!revoking) return;
-    const ok = await call(`/api/keys/${revoking.id}`, { method: "DELETE" });
+    const ok = await call(`${BASE}/api/keys/${revoking.id}`, { method: "DELETE" });
     if (!ok) return;
     setRevoking(null);
     notify(`"${revoking.name}" 키를 폐기했습니다`);

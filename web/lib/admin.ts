@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { BASE } from "./base";
 
 // /admin은 비밀번호(ADMIN_PASSWORD) 하나로 들어간다 (spec §7). 세션은 서명한 만료 시각 쿠키
 const COOKIE = "serapi_admin";
@@ -31,11 +32,11 @@ export async function setAdminSession() {
     httpOnly: true,
     sameSite: "strict",
     secure: process.env.AUTH_URL?.startsWith("https://") ?? false,
-    path: "/admin",
+    path: `${BASE}/admin`,
     maxAge: TTL_MS / 1000,
   });
 }
 
 export async function clearAdminSession() {
-  (await cookies()).delete({ name: COOKIE, path: "/admin" });
+  (await cookies()).delete({ name: COOKIE, path: `${BASE}/admin` });
 }
