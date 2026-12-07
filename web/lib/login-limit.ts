@@ -10,6 +10,11 @@ export function underLimit(now = Date.now()): boolean {
   return fails.length < MAX_FAILS();
 }
 
+// 로그아웃하면 그 전에 발급한 관리자 세션을 모두 무효로 (spec §7)
+let revokedBefore = 0;
+export const revokeSessions = (now = Date.now()) => void (revokedBefore = now);
+export const issuedAfterRevoke = (issuedAt: number) => issuedAt > revokedBefore;
+
 export function recordFail(now = Date.now()) {
   fails.push(now);
 }
