@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { parseSSE } from "@/lib/chat-stream";
 import { Arrow, KeyRound, Sparkles, X } from "../_ui/icons";
 
-type Msg = { role: "user" | "assistant"; content: string; reasoning?: string; error?: boolean };
+type Source = { title: string; url: string };
+type Msg = { role: "user" | "assistant"; content: string; reasoning?: string; error?: boolean; sources?: Source[] };
 type Meta = { latency?: number; prompt?: number; completion?: number };
 
 // 탭을 닫으면 사라지는 저장소. 키 원문은 서버에 저장하지 않으므로 학생 브라우저 안에서만 들고 있는다 (spec §7)
@@ -18,6 +19,7 @@ export default function Chat({ baseUrl, model }: { baseUrl: string; model: strin
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
+  const [webSearch, setWebSearch] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [meta, setMeta] = useState<Meta>({});
   const abort = useRef<AbortController | null>(null);
@@ -62,6 +64,7 @@ export default function Chat({ baseUrl, model }: { baseUrl: string; model: strin
           stream: true,
           stream_options: { include_usage: true },
           chat_template_kwargs: { enable_thinking: thinking },
+          web_search: webSearch,
         }),
         signal: abort.current.signal,
       });
@@ -72,6 +75,8 @@ export default function Chat({ baseUrl, model }: { baseUrl: string; model: strin
         patch((m) => ({ ...m, content: why, error: true }));
         return;
       }
+      const sources = decodeSources(res.headers.get("X-Serapi-Sources"));
+      if (sources) patch((m) => ({ ...m, sources }));
       const reader = res.body.getReader();
       const dec = new TextDecoder();
       let buf = "";
@@ -104,6 +109,11 @@ export default function Chat({ baseUrl, model }: { baseUrl: string; model: strin
           <p>학교 서버 Gemma 4와 바로 대화해 보세요. 내 API 키로 호출되고 사용량에 기록됩니다.</p>
         </div>
         <div className="chat-tools">
+          <label className="switch" title="최신 정보를 검색해서 답합니다 (출처 표시)">
+            <input type="checkbox" checked={webSearch} onChange={(e) => setWebSearch(e.target.checked)} />
+            <span aria-hidden="true" />
+            웹 검색
+          </label>
           <label className="switch">
             <input type="checkbox" checked={thinking} onChange={(e) => setThinking(e.target.checked)} />
             <span aria-hidden="true" />
@@ -173,6 +183,17 @@ export default function Chat({ baseUrl, model }: { baseUrl: string; model: strin
                   </details>
                 )}
                 {m.content || (streaming && i === msgs.length - 1 ? <span className="dots" aria-label="답변 중" /> : null)}
+                {m.sources && (
+                  <ol className="sources" aria-label="출처">
+                    {m.sources.map((s) => (
+                      <li key={s.url}>
+                        <a href={s.url} target="_blank" rel="noopener noreferrer">
+                          {s.title}
+                        </a>
+                      </li>
+                    ))}
+                  </ol>
+                )}
               </div>
             ))
           )}
@@ -221,4 +242,15 @@ export default function Chat({ baseUrl, model }: { baseUrl: string; model: strin
       </section>
     </main>
   );
+}
+
+// 게이트웨이가 붙여 주는 검색 출처: [{title,url}] JSON의 UTF-8 base64 (spec §8.5.2)
+function decodeSources(h: string | null): Source[] | undefined {
+  if (!h) return;
+  try {
+    const list = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(h), (c) => c.charCodeAt(0))));
+    return Array.isArray(list) ? list.filter((s) => typeof s?.url === "string" && /^https?:\/\//.test(s.url)) : undefined;
+  } catch {
+    return;
+  }
 }

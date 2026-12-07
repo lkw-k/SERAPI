@@ -292,6 +292,10 @@ dialog.modal::backdrop { background: rgb(0 0 0 / 0.4); backdrop-filter: blur(4px
 .think { margin-bottom: 8px; font-size: 13px; color: var(--muted); }
 .think summary { cursor: pointer; font-weight: 600; }
 .think p { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--line); }
+.sources { margin: 10px 0 0; padding: 8px 0 0 20px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.sources li { margin: 2px 0; overflow-wrap: anywhere; }
+.sources a { color: var(--blue); text-decoration: none; }
+.sources a:hover { text-decoration: underline; }
 .dots { display: inline-block; width: 28px; height: 10px; background: radial-gradient(circle closest-side, var(--muted) 90%, transparent) 0 50% / 8px 8px repeat-x; animation: dots 1s steps(4) infinite; }
 @keyframes dots { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -10% 0 0); } }
 .composer { display: flex; align-items: flex-end; gap: 10px; padding: 14px 16px; border-top: 1px solid var(--line); }

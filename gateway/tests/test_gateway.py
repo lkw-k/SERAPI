@@ -53,6 +53,8 @@ class Upstream:
     def __init__(self):
         self.mode = "ok"
         self.last_body = None
+        self.search_mode = "ok"
+        self.search_q = None
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         if self.mode == "down":
@@ -63,6 +65,14 @@ class Upstream:
         if self.mode == "badsse":
             body = 'data: {"usage": broken\n\n' + SSE
             return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+        if req.url.host == "searx":  # 가짜 SearXNG (spec §8.5.2)
+            self.search_q = req.url.params.get("q")
+            if self.search_mode == "fail":
+                return httpx.Response(500)
+            results = [
+                {"title": f"T{i}", "url": f"https://e.com/{i}", "content": "c"} for i in range(9)
+            ]
+            return httpx.Response(200, json={"results": [{"url": "javascript:x"}, *results]})
         if req.url.path == "/v1/models":
             return httpx.Response(200, json={"object": "list", "data": [{"id": "m"}]})
         self.last_body = json.loads(req.content)
@@ -392,3 +402,91 @@ async def test_rate_limit_through_api_releases_after_stream(upstream):
         r = await c.post("/v1/chat/completions", json={"model": "m"})
     assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limited"
     assert r.headers["retry-after"] == "60" and upstream.records[-1].status == 429
+
+
+@pytest.fixture
+def searx(monkeypatch):
+    import dataclasses
+
+    from app import search
+
+    monkeypatch.setattr(
+        search, "settings", dataclasses.replace(search.settings, searxng_url="http://searx")
+    )
+
+
+def _sources(r):
+    import base64
+
+    return json.loads(base64.b64decode(r.headers["x-serapi-sources"]))
+
+
+async def test_web_search_adds_results_and_date(upstream, searx):
+    body = {
+        "model": "m",
+        "messages": [{"role": "user", "content": "오늘 뉴스"}],
+        "web_search": True,
+    }
+    async with _client(GOOD) as c:
+        r = await c.post("/v1/chat/completions", json=body)
+        rs = await c.post("/v1/chat/completions", json={**body, "stream": True})
+    assert r.status_code == 200 and rs.status_code == 200
+    assert upstream.search_q == "오늘 뉴스"
+    sent = upstream.last_body
+    assert "web_search" not in sent and sent["model"] == "m"  # 확장 필드는 빼고 모델은 그대로
+    system = sent["messages"][0]
+    assert system["role"] == "system" and "Asia/Seoul" in system["content"]
+    assert (
+        "[1] T0" in system["content"]
+        and "[5] T4" in system["content"]
+        and "T5" not in system["content"]
+    )
+    assert "javascript:" not in system["content"]
+    assert (
+        _sources(r)
+        == _sources(rs)
+        == [{"title": f"T{i}", "url": f"https://e.com/{i}"} for i in range(5)]
+    )
+
+
+async def test_web_search_merges_existing_system(upstream, searx):
+    msgs = [
+        {"role": "system", "content": "짧게"},
+        {"role": "user", "content": [{"type": "text", "text": "환율"}]},
+    ]
+    async with _client(GOOD) as c:
+        await c.post(
+            "/v1/chat/completions", json={"model": "m", "messages": msgs, "web_search": True}
+        )
+    sent = upstream.last_body["messages"]
+    assert (
+        len(sent) == 2
+        and sent[0]["content"].startswith("짧게\n\n현재 날짜")
+        and upstream.search_q == "환율"
+    )
+
+
+async def test_web_search_failure_still_answers(upstream, searx):
+    upstream.search_mode = "fail"
+    body = {"model": "m", "messages": [{"role": "user", "content": "x"}], "web_search": True}
+    async with _client(GOOD) as c:
+        r = await c.post("/v1/chat/completions", json=body)
+    assert r.status_code == 200 and "x-serapi-sources" not in r.headers
+    assert "검색 결과가 없습니다" in upstream.last_body["messages"][0]["content"]
+
+
+async def test_web_search_errors(upstream):
+    msgs = [{"role": "user", "content": "x"}]
+    async with _client(GOOD) as c:
+        off = await c.post(
+            "/v1/chat/completions", json={"model": "m", "messages": msgs, "web_search": True}
+        )
+        bad = await c.post(
+            "/v1/chat/completions", json={"model": "m", "messages": msgs, "web_search": "yes"}
+        )
+        no = await c.post(
+            "/v1/chat/completions", json={"model": "m", "messages": msgs, "web_search": False}
+        )
+    assert off.status_code == 400 and off.json()["error"]["code"] == "web_search_unavailable"
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "invalid_request"
+    assert no.status_code == 200 and "web_search" not in upstream.last_body

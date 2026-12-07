@@ -9,6 +9,7 @@ from fastapi import Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
+from app import search
 from app.config import settings
 from app.errors import APIError, upstream_unavailable
 
@@ -108,6 +109,7 @@ async def chat_completions(
 
     model = body.get("model") if isinstance(body.get("model"), str) else None
     http: httpx.AsyncClient = request.app.state.http
+    extra = await search.apply(http, body)  # web_search: true면 검색 결과를 붙인다 (spec §8.5.2)
     if body.get("stream") is not True:
         try:
             r = await _post_unless_disconnected(request, http, body)
@@ -125,7 +127,7 @@ async def chat_completions(
         except (ValueError, AttributeError):
             usage = None
         record(r.status_code, model, usage)
-        return Response(r.content, r.status_code, media_type="application/json")
+        return Response(r.content, r.status_code, media_type="application/json", headers=extra)
 
     opts = body.get("stream_options")
     opts = opts if isinstance(opts, dict) else {}
@@ -174,6 +176,6 @@ async def chat_completions(
     return StreamingResponse(
         relay(),
         media_type="text/event-stream",
-        headers=SSE_HEADERS,
+        headers={**SSE_HEADERS, **extra},
         background=BackgroundTask(finish),
     )

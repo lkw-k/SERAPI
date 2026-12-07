@@ -29,6 +29,18 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # 웹 검색 엔진 (spec §8.5.2). 127.0.0.1:8888, 게이트웨이만 호출
+  searxng:
+    image: searxng/searxng:latest
+    network_mode: host
+    environment:
+      SEARXNG_BIND_ADDRESS: 127.0.0.1
+      SEARXNG_PORT: "8888"
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?SEARXNG_SECRET 필요 (openssl rand -hex 32)}
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    restart: unless-stopped
+
   web:
     build:
       context: ./web

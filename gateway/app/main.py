@@ -54,7 +54,7 @@ if settings.cors_origins:  # 웹 /chat이 브라우저에서 직접 호출 (spec
         allow_origins=list(settings.cors_origins),
         allow_methods=["GET", "POST"],
         allow_headers=["Authorization", "Content-Type"],
-        expose_headers=["Retry-After"],
+        expose_headers=["Retry-After", "X-Serapi-Sources"],
     )
 
 
