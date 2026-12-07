@@ -220,7 +220,10 @@ WHERE k.key_hash = $1;
   - 로그아웃하면 그 전에 발급한 관리자 쿠키를 모두 무효로 한다 (웹 프로세스 메모리 기준 — 재시작 뒤엔 만료 시각까지 유효)
   - 대입 공격 차단: 최근 `ADMIN_LOGIN_LOCK_MIN`(기본 15)분 동안 실패가 `ADMIN_LOGIN_MAX_FAILS`(기본 10)번이면 그 시간 동안 맞는 비밀번호도 거부 (전체 기준 — GSMSV 중계로 모든 요청의 IP가 같다)
 - 모든 웹 응답 보안 헤더: `X-Frame-Options: DENY`, CSP `frame-ancestors 'none'; base-uri 'self'; object-src 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`
-  - 읽기 전용 (키 강제 폐기·차단은 7단계 남은 작업). `users.is_admin`은 사용하지 않는다
+  - 학생 관리 (사용자 결정 2026-12-08): 학생별 표에서 **차단 / 차단 해제 / 계정 삭제**. 서버 액션마다 관리자 쿠키를 다시 확인
+    - 차단: `is_blocked = true` → 웹 로그인·API 거부, 게이트웨이는 키 캐시 TTL(최대 60초) 뒤 403 `user_blocked`
+    - 계정 삭제: 확인 단계를 거쳐 `DELETE FROM users` → 키·사용 기록도 함께 삭제(ON DELETE CASCADE, 되돌릴 수 없음). GitHub로 다시 로그인하면 새 계정이 생기므로, 막으려면 차단을 쓴다
+  - 키 강제 폐기는 아직 없음. `users.is_admin`은 사용하지 않는다
 - 서버 컴포넌트 기본, 상호작용(발급·폐기·복사)만 클라이언트 컴포넌트
 - `/docs` 예시 (값은 `NEXT_PUBLIC_GATEWAY_URL`, `NEXT_PUBLIC_MODEL_ID`에서)
   ```bash
