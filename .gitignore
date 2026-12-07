@@ -32,3 +32,4 @@ build/
 
 # 부하 테스트 결과
 loadtest/results/
+.playwright-mcp/
