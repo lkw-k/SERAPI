@@ -1,5 +1,5 @@
 # 학교 서버 배포: docker compose up -d --build  (vLLM은 compose 밖에서 별도 실행 — spec §8.1)
-# 모든 서비스 network_mode: host + 127.0.0.1 바인딩 → 외부 노출은 GSMSV HTTPS 중계만 (spec §11)
+# 모든 서비스 network_mode: host. db는 127.0.0.1, web·gateway는 *_BIND_HOST (GSMSV가 VM 내부 IP로 중계 — spec §11)
 services:
   db:
     image: postgres:17-alpine
@@ -23,6 +23,7 @@ services:
     build: ./gateway
     network_mode: host
     env_file: .env
+    command: ["uvicorn", "app.main:app", "--host", "${GATEWAY_BIND_HOST:-127.0.0.1}", "--port", "8000", "--workers", "1", "--loop", "uvloop", "--http", "httptools", "--no-access-log"]
     depends_on:
       db:
         condition: service_healthy
@@ -37,6 +38,8 @@ services:
         NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-/team-aing/serapi}
     network_mode: host
     env_file: .env
+    environment:
+      HOSTNAME: ${WEB_BIND_HOST:-127.0.0.1}
     depends_on:
       db:
         condition: service_healthy

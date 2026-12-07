@@ -352,6 +352,8 @@ WHERE k.key_hash = $1;
 | `GLOBAL_QUEUE_TIMEOUT_S` | gateway | `10` | 전체 상한 대기 시간 |
 | `USAGE_FLUSH_INTERVAL_S` | gateway | `2` | 사용량 배치 저장 주기 |
 | `USAGE_BATCH_MAX` | gateway | `500` | 사용량 배치 최대 크기 |
+| `WEB_BIND_HOST` | web (compose) | `127.0.0.1` | 웹 바인딩 주소. GSMSV 중계 시 `0.0.0.0` (§11) |
+| `GATEWAY_BIND_HOST` | gateway (compose) | `127.0.0.1` | 게이트웨이 바인딩 주소. GSMSV 중계 시 `0.0.0.0` (§11) |
 | `CORS_ORIGINS` | gateway | (빈 값) | 게이트웨이를 브라우저에서 부를 수 있는 웹 출처, 쉼표 구분 (예: `https://<웹 도메인>`) |
 
 ## 10. 비기능 요구사항
@@ -371,16 +373,16 @@ WHERE k.key_hash = $1;
   cp .env.example .env   # 값 채우기 (§9.1)
   docker compose up -d --build
   ```
-- 네트워크: 세 서비스 모두 `network_mode: host` + 127.0.0.1 바인딩 **[가정]**
+- 네트워크: 세 서비스 모두 `network_mode: host`. db는 127.0.0.1, web·gateway는 `WEB_BIND_HOST`·`GATEWAY_BIND_HOST`(기본 127.0.0.1)
   - 게이트웨이가 호스트의 vLLM(`127.0.0.1:8001`)에 바로 붙고, Docker NAT를 거치지 않아 지연이 작다
-  - GSMSV가 다른 머신에서 중계한다면 web·gateway의 바인딩 주소만 바꾼다
+  - 확인됨 (2026-12-08): GSMSV는 VM 내부 IP(10.0.0.x)로 중계한다 → 학교 서버는 두 값을 `0.0.0.0`으로 둔다 (VM은 사설망 안, 외부는 SSH만 열림)
 - 이미지
   - `web`: `node:26-alpine` 멀티 스테이지, `output: "standalone"` 결과물(`.next/standalone`, `.next/static`, `public`)만 복사 → `node server.js`
   - `gateway`: §8.8
   - `db`: `postgres:17-alpine`, 데이터는 named volume. `db/migrations/`를 `/docker-entrypoint-initdb.d`에 마운트 → **빈 볼륨 첫 실행 때만** 자동 적용. 이후 마이그레이션은 `psql "$DATABASE_URL" -f db/migrations/000N_*.sql`
 - 외부 접속 (GSMSV HTTPS 중계)
-  - `https://<웹 도메인>` → `127.0.0.1:3000`
-  - `https://<GSMSV 도메인>` → `127.0.0.1:8000` (SSE 응답 버퍼링 끄기)
+  - `https://serapi.https.gsmsv.site` → VM 3000 (웹, 기본 경로 `/team-aing/serapi`)
+  - `https://<게이트웨이 서브도메인>.https.gsmsv.site` → VM 8000 (VM당 서브도메인 2개까지)
 - GSMSV는 원래 `Host`를 보존하거나 `X-Forwarded-Host`를 넘겨야 한다 (Next 서버 액션의 Origin 검사 → 아니면 로그인 버튼이 "Invalid Server Actions request"로 실패. 안 되면 `next.config.ts`의 `experimental.serverActions.allowedOrigins`에 웹 도메인 추가)
 - GitHub OAuth App (github.com/settings/developers): Authorization callback URL `https://<웹 도메인>/team-aing/serapi/api/auth/callback/github` (SSH 터널로 쓸 때는 `http://localhost:3000/team-aing/serapi/api/auth/callback/github`)
 - 로컬 개발: compose로 `db`만 띄우고 web은 `npm run dev`, gateway는 `uv run uvicorn ...`
