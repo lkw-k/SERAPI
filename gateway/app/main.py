@@ -5,6 +5,7 @@ from typing import Annotated
 import asyncpg
 import httpx
 from fastapi import Depends, FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from starlette.exceptions import HTTPException
 
@@ -47,6 +48,14 @@ app = FastAPI(
 )
 app.add_exception_handler(APIError, api_error_handler)
 app.add_exception_handler(HTTPException, http_error_handler)
+if settings.cors_origins:  # 웹 /chat이 브라우저에서 직접 호출 (spec §8.5.1)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins),
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
+        expose_headers=["Retry-After"],
+    )
 
 
 @app.get("/healthz")
