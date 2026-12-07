@@ -520,7 +520,9 @@ async def test_web_search_reads_pages_and_blocks_internal(upstream, searx):
     assert "본문 첫 문단 입니다" in system  # 본문을 읽어 요약 대신 넣음
     assert "evil()" not in system and "메뉴" not in system
     assert "SECRET" not in system  # 사설 주소로 가는 리다이렉트는 거부
-    assert sorted(upstream.fetched) == ["https://e.com/0", "https://e.com/1", "https://e.com/2"]
+    assert sorted(upstream.fetched) == [
+        f"https://e.com/{i}" for i in range(5)
+    ]  # 결과 5개 모두 시도
 
 
 async def test_reader_rejects_non_public_urls(monkeypatch):

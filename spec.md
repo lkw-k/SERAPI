@@ -301,7 +301,7 @@ WHERE k.key_hash = $1;
 - `GET {SEARXNG_URL}/search?q=…&format=json`, 제한 시간 `WEB_SEARCH_TIMEOUT_S`(기본 5초), 상위 `WEB_SEARCH_RESULTS`(기본 5)개의 제목·URL·요약(300자)
 - 시스템 메시지로 넣는다: 현재 날짜·시각(Asia/Seoul) + 검색 결과 번호 목록 + "결과를 쓴 문장 끝에 [번호], 결과에 없는 건 추측하지 말 것". 첫 메시지가 문자열 `system`이면 그 뒤에 이어 붙이고, 아니면 맨 앞에 새로 넣는다 (템플릿이 system을 맨 앞 1개만 받는 모델 대비)
 - 엔진: 기본(google cse·duckduckgo)에 naver·bing·brave·google·yahoo를 켠다 (한 엔진이 CAPTCHA로 막혀도 나머지로 결과가 나오게)
-- 본문 읽기(자체 구현, 새 의존성 없음): 상위 `WEB_FETCH_PAGES`(기본 3)개 URL을 동시에 직접 열어 HTML에서 본문 텍스트만 뽑아 결과의 요약 대신 넣는다(페이지당 `WEB_FETCH_CHARS`(기본 1500)자). 페이지당 제한 시간 `WEB_FETCH_TIMEOUT_S`(기본 4초), 최대 1 MiB, `text/html`·`text/plain`만, 리다이렉트 3번까지
+- 본문 읽기(자체 구현, 새 의존성 없음): 검색 결과 URL을 모두 동시에 직접 열어, 읽힌 것 중 앞에서 `WEB_FETCH_PAGES`(기본 3)개만 HTML에서 본문 텍스트만 뽑아 결과의 요약 대신 넣는다(페이지당 `WEB_FETCH_CHARS`(기본 1500)자). 페이지당 제한 시간 `WEB_FETCH_TIMEOUT_S`(기본 4초), 최대 1 MiB, `text/html`·`text/plain`만, 리다이렉트 3번까지
   - SSRF 방지: http/https만, 매 요청(리다이렉트 포함) 호스트를 DNS 조회해 사설·루프백·링크로컬·예약 주소면 거부 (서버 안의 DB·모델·SearXNG를 못 열게)
   - 못 여는 페이지(로그인·CAPTCHA·차단·JS 전용·시간 초과)는 검색 요약으로 대신한다. CAPTCHA·봇 차단은 우회하지 않는다
 - 검색 실패·결과 없음 → 날짜와 "검색 결과 없음"만 넣고 요청은 그대로 진행 (검색 때문에 답이 실패하지 않게)
