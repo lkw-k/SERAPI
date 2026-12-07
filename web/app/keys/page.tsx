@@ -6,6 +6,8 @@ import KeyManager from "./key-manager";
 const fmt = (d: Date | null) =>
   d ? d.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "short", timeStyle: "short" }) : "-";
 
+export const metadata = { title: "API 키 · SERAPI" };
+
 export default async function KeysPage() {
   const u = await currentUser();
   if (!u) redirect("/");
@@ -17,10 +19,5 @@ export default async function KeysPage() {
     created: fmt(k.created_at),
     lastUsed: fmt(k.last_used_at),
   }));
-  return (
-    <>
-      <h1>API 키</h1>
-      <KeyManager keys={keys} />
-    </>
-  );
+  return <KeyManager keys={keys} />;
 }

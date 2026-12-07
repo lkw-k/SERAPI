@@ -1,17 +1,46 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { keyClipboard, snippets } from "@/lib/snippets";
+import { Check, Copy, KeyRound, Plus, Shield, Trash, X } from "../_ui/icons";
 
 type Key = { id: string; name: string; prefix: string; created: string; lastUsed: string };
+type Lang = keyof ReturnType<typeof snippets>;
+
+/** open 값에 맞춰 네이티브 <dialog>를 연다 (Esc·포커스 가두기는 브라우저가 처리) */
+function Modal({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (open && !d?.open) d?.showModal();
+    if (!open && d?.open) d.close();
+  }, [open]);
+  return (
+    <dialog ref={ref} className="modal" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+      {open && children}
+    </dialog>
+  );
+}
 
 export default function KeyManager({ keys }: { keys: Key[] }) {
   const router = useRouter();
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
-  const [issued, setIssued] = useState<string | null>(null);
+  const [issued, setIssued] = useState<{ name: string; key: string } | null>(null);
+  const [revoking, setRevoking] = useState<Key | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [query, setQuery] = useState("");
+  const [lang, setLang] = useState<Lang>("cURL");
+  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+
+  const notify = (text: string) => setToast({ id: Date.now(), text });
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   /** 실패·JSON 아닌 응답(프록시 502 HTML 등)에도 버튼이 잠기지 않게 한 곳에서 처리 */
   async function call(url: string, init: RequestInit): Promise<{ key?: string } | null> {
@@ -34,6 +63,13 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
     }
   }
 
+  function openCreate() {
+    setName("");
+    setIssued(null);
+    setError(null);
+    setCreating(true);
+  }
+
   async function issue(e: React.FormEvent) {
     e.preventDefault();
     const data = await call("/api/keys", {
@@ -42,83 +78,272 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
       body: JSON.stringify({ name }),
     });
     if (!data?.key) return;
-    setIssued(data.key);
-    setCopied(false);
-    setName("");
+    setIssued({ name: name.trim(), key: data.key });
+    notify("새 API 키가 발급되었습니다");
   }
 
-  async function revoke(k: Key) {
-    if (!confirm(`"${k.name}" 키를 폐기할까요? 이 키를 쓰는 코드는 1분 안에 동작을 멈춥니다.`)) return;
-    await call(`/api/keys/${k.id}`, { method: "DELETE" });
+  async function revoke() {
+    if (!revoking) return;
+    const ok = await call(`/api/keys/${revoking.id}`, { method: "DELETE" });
+    if (!ok) return;
+    setRevoking(null);
+    notify(`"${revoking.name}" 키를 폐기했습니다`);
   }
 
-  async function copy(text: string) {
+  async function copy(text: string, done: string) {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
+      notify(done);
     } catch {
-      setError("복사하지 못했습니다. 키를 직접 선택해 복사하세요.");
+      setError("복사하지 못했습니다. 직접 선택해 복사하세요.");
     }
   }
 
+  const q = query.trim().toLowerCase();
+  const shown = q ? keys.filter((k) => k.name.toLowerCase().includes(q) || k.prefix.includes(q)) : keys;
+  const code = snippets(issued?.key)[lang];
+
   return (
-    <>
-      {issued && (
-        <section role="status">
-          <p>
-            <strong>이 키는 지금만 보입니다.</strong> 안전한 곳에 복사해 두세요.
-          </p>
-          <pre>{issued}</pre>
-          <button onClick={() => copy(issued)}>{copied ? "복사됨" : "복사"}</button>{" "}
-          <button onClick={() => setIssued(null)}>닫기</button>
-        </section>
-      )}
-
-      <form onSubmit={issue}>
-        <label>
-          새 키 이름{" "}
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={50} required />
-        </label>{" "}
-        <button type="submit" disabled={busy}>
-          발급
+    <main className="page">
+      <div className="page-head">
+        <div>
+          <h1>API 키 발급 및 관리</h1>
+          <p>학교 서버 Gemma 4 모델을 호출할 키를 만들고 코드에 연결하세요.</p>
+        </div>
+        <button className="btn btn-primary" onClick={openCreate}>
+          <Plus />새 API 키 만들기
         </button>
-      </form>
-      {error && <p role="alert">{error}</p>}
+      </div>
 
-      {keys.length === 0 ? (
-        <p>발급한 키가 없습니다.</p>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>이름</th>
-              <th>접두사</th>
-              <th>생성</th>
-              <th>마지막 사용</th>
-              <th>
-                <span className="sr-only">작업</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {keys.map((k) => (
-              <tr key={k.id}>
-                <td>{k.name}</td>
-                <td>
-                  <code>{k.prefix}…</code>
-                </td>
-                <td>{k.created}</td>
-                <td>{k.lastUsed}</td>
-                <td>
-                  <button onClick={() => revoke(k)} disabled={busy} aria-label={`${k.name} 폐기`}>
-                    폐기
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="notice">
+        <span className="notice-icon">
+          <Shield />
+        </span>
+        <p>
+          <strong>보안 안내:</strong> 키는 비밀번호처럼 다루세요. 서버 환경변수(
+          <code className="chip">SERAPI_API_KEY</code>)에 넣어 쓰고, 브라우저 코드나 공개 GitHub 저장소에 올리지
+          마세요. 새어 나갔다면 바로 폐기하세요.
+        </p>
+      </div>
+
+      {error && !creating && !revoking && (
+        <p role="alert" className="error">
+          {error}
+        </p>
       )}
-    </>
+
+      <section className="card" aria-labelledby="keys-title">
+        <div className="card-head">
+          <h2 id="keys-title">
+            발급된 API 키 <span className="count">{keys.length}</span>
+          </h2>
+          {keys.length > 0 && (
+            <input
+              className="input search"
+              type="search"
+              placeholder="키 이름 검색"
+              aria-label="키 이름 검색"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          )}
+        </div>
+        {shown.length === 0 ? (
+          <div className="empty">
+            <span className="empty-icon">
+              <KeyRound size={22} />
+            </span>
+            <h3>{keys.length === 0 ? "아직 발급한 키가 없습니다" : "검색 결과가 없습니다"}</h3>
+            {keys.length === 0 && (
+              <>
+                <p>키를 만들면 바로 API를 호출할 수 있습니다.</p>
+                <button className="btn btn-primary" onClick={openCreate}>
+                  <Plus />새 API 키 만들기
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>키 이름</th>
+                  <th>API 키</th>
+                  <th>생성일</th>
+                  <th>마지막 사용</th>
+                  <th>상태</th>
+                  <th className="end">
+                    <span className="sr-only">관리</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((k) => (
+                  <tr key={k.id}>
+                    <td>
+                      <strong>{k.name}</strong>
+                    </td>
+                    <td>
+                      <code className="key-chip">{k.prefix}••••••••</code>
+                    </td>
+                    <td className="small">{k.created}</td>
+                    <td className="small">{k.lastUsed}</td>
+                    <td>
+                      <span className="tag ok">활성</span>
+                    </td>
+                    <td className="end">
+                      <button
+                        className="icon-btn"
+                        onClick={() => {
+                          setError(null);
+                          setRevoking(k);
+                        }}
+                        disabled={busy}
+                        aria-label={`${k.name} 폐기`}
+                        title="폐기"
+                      >
+                        <Trash />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="code-card" aria-labelledby="qs-title">
+        <div className="code-card-head">
+          <div>
+            <h2 id="qs-title">빠른 시작</h2>
+            <p>
+              {issued
+                ? `방금 발급한 "${issued.name}" 키가 코드에 들어가 있습니다. 새로고침하면 사라집니다.`
+                : "OpenAI SDK에서 base_url과 키만 바꾸면 됩니다."}
+            </p>
+          </div>
+          <div className="code-tools">
+            <div className="seg" role="group" aria-label="언어">
+              {(Object.keys(snippets()) as Lang[]).map((l) => (
+                <button key={l} aria-pressed={l === lang} onClick={() => setLang(l)}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <button className="btn code-copy" onClick={() => copy(code, "예제 코드를 복사했습니다")}>
+              <Copy size={14} />
+              코드 복사
+            </button>
+          </div>
+        </div>
+        <pre>{code}</pre>
+      </section>
+
+      <Modal open={creating} onClose={() => setCreating(false)}>
+        {issued ? (
+          <div className="modal-center">
+            <div className="result-icon ok">
+              <Check size={24} />
+            </div>
+            <h2>API 키가 생성되었습니다</h2>
+            <p>이 창을 닫으면 키를 다시 볼 수 없습니다. 지금 복사해 두세요.</p>
+            <div className="key-box">
+              <code>{issued.key}</code>
+              <button
+                className="btn btn-soft"
+                onClick={() => copy(keyClipboard(issued.name, issued.key), "키 이름과 키를 함께 복사했습니다")}
+              >
+                <Copy size={14} />
+                복사
+              </button>
+            </div>
+            <p className="warn">
+              복사하면 키 이름이 주석으로 같이 들어갑니다. <code>.env</code> 파일에 그대로 붙여 넣으세요.
+              <br />
+              <code># SERAPI 키 이름: {issued.name}</code>
+            </p>
+            <button className="btn btn-dark btn-lg" onClick={() => setCreating(false)}>
+              완료
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="modal-head">
+              <span className="modal-icon">
+                <KeyRound size={18} />
+              </span>
+              <h2>새 API 키 만들기</h2>
+              <button className="icon-btn" onClick={() => setCreating(false)} aria-label="닫기">
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={issue}>
+              <div className="field">
+                <label htmlFor="key-name">키 이름</label>
+                <input
+                  id="key-name"
+                  className="input"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={50}
+                  placeholder="예: 졸업작품 챗봇"
+                  required
+                  autoFocus
+                />
+              </div>
+              {error && (
+                <p role="alert" className="error">
+                  {error}
+                </p>
+              )}
+              <div className="modal-actions">
+                <button type="button" className="btn btn-soft" onClick={() => setCreating(false)}>
+                  취소
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
+                  키 만들기
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+      </Modal>
+
+      <Modal open={!!revoking} onClose={() => setRevoking(null)}>
+        {revoking && (
+          <div className="modal-center">
+            <div className="result-icon bad">
+              <Trash size={22} />
+            </div>
+            <h2>API 키를 폐기할까요?</h2>
+            <p>
+              <strong>&quot;{revoking.name}&quot;</strong> 키를 쓰는 코드는 1분 안에 동작을 멈춥니다. 되돌릴 수
+              없습니다.
+            </p>
+            {error && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+            <div className="row-actions">
+              <button className="btn btn-soft" onClick={() => setRevoking(null)}>
+                취소
+              </button>
+              <button className="btn btn-danger" onClick={revoke} disabled={busy}>
+                폐기
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {toast && (
+        <div key={toast.id} className="toast" role="status">
+          {toast.text}
+        </div>
+      )}
+    </main>
   );
 }
