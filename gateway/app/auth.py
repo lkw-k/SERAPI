@@ -4,6 +4,7 @@ import hashlib
 import time
 from dataclasses import dataclass
 
+import asyncpg
 from fastapi import Request
 
 from app.config import settings
@@ -40,7 +41,11 @@ async def lookup(pool, key_hash: str) -> Key | None:
     hit = _cache.get(key_hash)
     if hit and hit[0] > now:
         return hit[1]
-    key = await fetch_key(pool, key_hash)
+    try:
+        key = await fetch_key(pool, key_hash)
+    except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as e:
+        # 실패 결과는 캐시하지 않는다 (spec §8.3)
+        raise APIError(503, "db_unavailable", "The key database is unavailable.") from e
     _cache.pop(key_hash, None)
     if len(_cache) >= settings.key_cache_max:
         _cache.pop(next(iter(_cache)))  # 가장 오래 넣은 항목부터 버린다
@@ -50,7 +55,8 @@ async def lookup(pool, key_hash: str) -> Key | None:
 
 async def require_key(request: Request) -> Key:
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    if scheme != "Bearer" or not token:
+    token = token.strip()
+    if scheme.lower() != "bearer" or not token:
         raise APIError(401, "invalid_api_key", "Invalid API key.")
     key = await lookup(request.app.state.pool, hashlib.sha256(token.encode()).hexdigest())
     if key is None:
