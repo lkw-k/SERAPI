@@ -12,6 +12,10 @@ export async function POST(req: Request) {
   const u = await requireApiUser();
   if (u instanceof Response) return u;
 
+  // form POST(text/plain)로 같은 사이트에서 발급시키는 CSRF 방지 — JSON은 preflight가 필요하다 (spec §6)
+  if (!req.headers.get("content-type")?.startsWith("application/json")) {
+    return jsonError(415, "Content-Type은 application/json이어야 합니다");
+  }
   const body = await req.json().catch(() => null);
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   const len = [...name].length; // DB char_length와 같게 코드 포인트로 센다
@@ -32,5 +36,6 @@ export async function POST(req: Request) {
     return r;
   });
   if (!row) return jsonError(409, `키는 최대 ${max}개까지 발급할 수 있습니다`);
-  return Response.json({ ...row, key }, { status: 201 }); // 원문은 이 응답에서만
+  // 원문은 이 응답에서만
+  return Response.json({ ...row, key }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
