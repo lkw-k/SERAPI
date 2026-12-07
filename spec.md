@@ -197,7 +197,7 @@ WHERE k.key_hash = $1;
 |---|---|---|
 | `/` | 불필요 | 로그인 카드: 서비스 소개 + "GitHub로 로그인" 버튼 (로그인 상태면 `/keys`로 리디렉션). 로그아웃은 상단 내비 |
 | `/keys` | 필요 | 키 목록(이름·접두사·생성일·마지막 사용), 발급 폼, 발급 모달 → 원문 1회 표시 + 복사(키 이름을 주석으로 함께: `# SERAPI 키 이름: <이름>` + `SERAPI_API_KEY=<키>`), 켜기/끄기 스위치(꺼진 키는 흐리게, 게이트웨이 반영 최대 1분), 폐기·재발급 버튼(확인 모달 후, 재발급은 새 키를 발급 모달처럼 1회 표시), 빠른 시작 코드(curl·Python·JS, 방금 발급한 키는 메모리에서만 채움) |
-| `/chat` | 필요 | 채팅 (옛 llama-server `gpu-chat` 화면을 옮김): 브라우저가 학생 키로 게이트웨이 `/v1/chat/completions`를 stream 호출. 키는 입력하거나 방금 발급한 키를 `sessionStorage`(탭을 닫으면 사라짐)에서 가져온다. 생각(thinking) 켜기/끄기(`chat_template_kwargs.enable_thinking`), 생각 내용 접어서 표시, 중지, 새 대화, 지연·토큰 표시 |
+| `/chat` | 필요 | 채팅 (옛 llama-server `gpu-chat` 화면을 옮김): 브라우저가 학생 키로 게이트웨이 `/v1/chat/completions`를 stream 호출. 키는 입력하거나 방금 발급한 키를 `sessionStorage`(탭을 닫으면 사라짐)에서 가져온다. 생각(thinking) 켜기/끄기(`chat_template_kwargs.enable_thinking`), 웹 검색 켜기/끄기(`web_search`, 답변 아래 출처 링크), 생각 내용 접어서 표시, 중지, 새 대화, 지연·토큰 표시 |
 | `/docs` | 불필요 | `base_url`, 모델 이름, curl·Python(stream)·JavaScript `openai` SDK 예시, 제한값(+ reasoning 토큰 때문에 `max_tokens`를 넉넉히), 에러 코드 표, "브라우저 프론트엔드에 키를 넣지 말 것" 안내 |
 | `/usage` | 필요 | 최근 7일 일별 요청·토큰 표, 키별 합계 |
 | `/denied` | 불필요 | 로그인 거부 안내 (GitHub에 인증된 `@gsm.hs.kr` 이메일 필요 + 추가 방법 / 차단된 계정) |
@@ -292,7 +292,17 @@ WHERE k.key_hash = $1;
 
 ### 8.5.1 CORS (사용자 결정 2026-12-08, `/chat` 때문)
 - 웹 `/chat`은 브라우저가 게이트웨이를 직접 호출한다 (웹은 중계하지 않음 — 사용량·속도 제한이 그대로 적용)
-- `CORS_ORIGINS`(쉼표 구분, 기본 빈 값 = 끔)에 있는 출처만 허용. 메서드 GET·POST, 헤더 `Authorization`·`Content-Type`, `Retry-After` 노출. 쿠키는 쓰지 않는다
+- `CORS_ORIGINS`(쉼표 구분, 기본 빈 값 = 끔)에 있는 출처만 허용. 메서드 GET·POST, 헤더 `Authorization`·`Content-Type`, `Retry-After`·`X-Serapi-Sources` 노출. 쿠키는 쓰지 않는다
+
+### 8.5.2 웹 검색 (사용자 결정 2026-12-08: 최신 정보)
+- `POST /v1/chat/completions` 본문의 확장 필드 `"web_search": true` → 게이트웨이가 검색 결과를 붙여서 업스트림에 보낸다. 필드는 업스트림에 넘기기 전에 뺀다. `false`·없음이면 기존과 같다. bool이 아니면 400 `invalid_request`
+- 검색 엔진: 자체 호스팅 SearXNG (compose 서비스, 127.0.0.1:8888, API 키·가입 불필요). `SEARXNG_URL`이 비어 있으면 400 `web_search_unavailable`
+- 검색어: 마지막 `user` 메시지의 텍스트(문자열 또는 `type: "text"` 파트), 앞 200자
+- `GET {SEARXNG_URL}/search?q=…&format=json`, 제한 시간 `WEB_SEARCH_TIMEOUT_S`(기본 5초), 상위 `WEB_SEARCH_RESULTS`(기본 5)개의 제목·URL·요약(300자)
+- 시스템 메시지로 넣는다: 현재 날짜·시각(Asia/Seoul) + 검색 결과 번호 목록 + "결과를 쓴 문장 끝에 [번호], 결과에 없는 건 추측하지 말 것". 첫 메시지가 문자열 `system`이면 그 뒤에 이어 붙이고, 아니면 맨 앞에 새로 넣는다 (템플릿이 system을 맨 앞 1개만 받는 모델 대비)
+- 검색 실패·결과 없음 → 날짜와 "검색 결과 없음"만 넣고 요청은 그대로 진행 (검색 때문에 답이 실패하지 않게)
+- 응답 헤더 `X-Serapi-Sources`: `[{"title","url"}]` JSON의 UTF-8 base64 (CORS로 노출). 결과가 없으면 헤더 없음
+- 사용량·속도 제한은 요청 1건 그대로 (검색은 따로 세지 않음)
 
 ### 8.6 사용량 기록
 - 요청이 끝나면 `asyncio.Queue`에 기록 → 백그라운드 작업이 `USAGE_FLUSH_INTERVAL_S`(기본 2초)마다 또는 `USAGE_BATCH_MAX`(기본 500)개가 차면 배치 저장
@@ -314,6 +324,7 @@ WHERE k.key_hash = $1;
 | 413 | `request_too_large` | `invalid_request_error` | 본문 8MB 초과 |
 | 401 | `invalid_api_key` | `authentication_error` | 키 없음·형식 오류·없는 키 |
 | 403 | `key_revoked` | `permission_error` | 폐기된 키 |
+| 400 | `web_search_unavailable` | `invalid_request_error` | 웹 검색이 꺼진 서버에 `web_search: true` |
 | 403 | `key_disabled` | `permission_error` | 꺼 둔 키 |
 | 403 | `user_blocked` | `permission_error` | 차단된 사용자 |
 | 429 | `rate_limited` | `rate_limit_error` | 분당 한도·키 동시성 초과 (+`Retry-After`) |
@@ -365,6 +376,10 @@ WHERE k.key_hash = $1;
 | `USAGE_BATCH_MAX` | gateway | `500` | 사용량 배치 최대 크기 |
 | `WEB_BIND_HOST` | web (compose) | `127.0.0.1` | 웹 바인딩 주소. GSMSV 중계 시 `0.0.0.0` (§11) |
 | `GATEWAY_BIND_HOST` | gateway (compose) | `127.0.0.1` | 게이트웨이 바인딩 주소. GSMSV 중계 시 `0.0.0.0` (§11) |
+| `SEARXNG_URL` | gateway | (빈 값 = 웹 검색 끔) | SearXNG 주소 (compose: `http://127.0.0.1:8888`) |
+| `WEB_SEARCH_RESULTS` | gateway | `5` | 모델에 넣을 검색 결과 수 |
+| `WEB_SEARCH_TIMEOUT_S` | gateway | `5` | 검색 제한 시간(초) |
+| `SEARXNG_SECRET` | searxng (compose) | — | SearXNG secret_key (`openssl rand -hex 32`) |
 | `CORS_ORIGINS` | gateway | (빈 값) | 게이트웨이를 브라우저에서 부를 수 있는 웹 출처, 쉼표 구분 (예: `https://<웹 도메인>`) |
 
 ## 10. 비기능 요구사항
