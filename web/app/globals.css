@@ -318,62 +318,20 @@ form.inline { display: inline; }
 .inline-confirm { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--red); }
 .danger-text { color: var(--red); }
 
-/* 로그인 전 첫 화면 (spec §7) */
-.lp { background: var(--surface); }
-.lp-in { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
-.lp-hero { background: var(--bg); padding: 120px 0 112px; border-bottom: 1px solid var(--line); }
-.lp-hero-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
-.lp-badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
-.lp-hero h1 { font-size: clamp(34px, 4.4vw, 48px); font-weight: 800; margin: 18px 0 16px; letter-spacing: -0.03em; }
-.lp-lead { color: var(--text-2); font-size: 16px; margin: 0 0 28px; max-width: 40ch; }
-.lp-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.lp-preview { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 22px; box-shadow: var(--shadow-md); font-size: 13px; }
-.lp-preview-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.lp-preview-head .muted { margin-left: auto; font-size: 12px; }
-.lp-ok { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
-.lp-preview-url { margin: 8px 0 14px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.lp-rows { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--fill); }
-.lp-rows > div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; }
-.lp-rows > div + div { border-top: 1px solid var(--line); }
-.lp-rows > div > span:last-child { color: var(--text-2); text-align: right; overflow-wrap: anywhere; }
-.lp-hl { color: var(--blue) !important; }
-.lp-answer { margin: 14px 0 6px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--blue) 8%, transparent); line-height: 1.6; }
-.lp-preview-foot { margin: 0; color: var(--muted); font-size: 12px; }
-.lp-sec { padding: 112px 0; }
-.lp-alt { background: var(--bg); }
-.lp-sec h2 { font-size: clamp(24px, 3vw, 30px); font-weight: 800; }
-.lp-sub { color: var(--text-2); margin: 10px 0 40px; }
-.lp-features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
-.lp-feature { background: var(--bg); border-radius: 16px; padding: 22px; }
-.lp-feature-icon { color: var(--green); display: inline-flex; }
-.lp-feature h3 { font-size: 15px; margin: 14px 0 8px; }
-.lp-feature p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.6; }
-.lp-steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
-.lp-steps li { border-top: 2px solid var(--text); padding-top: 16px; }
-.lp-step-no { color: var(--muted); font-size: 12px; }
-.lp-steps h3 { font-size: 16px; margin: 10px 0 6px; }
-.lp-steps p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.6; }
-.lp-cta { margin-top: 112px; display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; background: #1d1d1f; color: #f5f5f7; border-radius: 22px; padding: 36px 32px; }
-.lp-cta h2 { font-size: 22px; }
-.lp-cta p { margin: 8px 0 0; color: #a1a1a6; font-size: 14px; }
-.lp-btn-light { background: #fff; color: #1d1d1f; }
-.lp-btn-main { background: #1d1d1f; color: #fff; }
-.lp-btn-main:hover { background: #000; }
-.lp-btn-outline { background: var(--surface); color: var(--text); border: 1px solid var(--line); }
-.lp-btn-outline:hover { color: var(--text); border-color: color-mix(in srgb, var(--text) 30%, transparent); }
-.lp-btn-light:hover { background: #f0f0f2; }
-.lp-foot { margin-top: 72px; color: var(--muted); font-size: 12px; }
-@media (prefers-color-scheme: dark) {
-  .lp-cta { background: var(--surface); border: 1px solid var(--line); }
-  .lp-btn-main { background: #f5f5f7; color: #1d1d1f; }
-  .lp-btn-main:hover { background: #fff; }
-}
-@media (max-width: 860px) {
-  .lp-hero { padding: 64px 0; }
-  .lp-hero-grid, .lp-steps { grid-template-columns: 1fr; gap: 32px; }
-  .lp-features { grid-template-columns: 1fr 1fr; }
-  .lp-sec { padding: 72px 0; }
-}
-@media (max-width: 520px) {
-  .lp-features { grid-template-columns: 1fr; }
-}
+/* 로그인 전 첫 화면 (spec §7) — 키·채팅 화면 부품 재사용, 배치만 */
+.hero-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: stretch; }
+.hero-card { padding: 40px 36px; display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+.hero-card .tag { align-self: flex-start; }
+.hero-card h1 { font-size: clamp(28px, 4vw, 38px); font-weight: 700; }
+.hero-card p { margin: 0; color: var(--muted); font-size: 15px; }
+.hero-card .row-actions { justify-content: flex-start; flex-wrap: wrap; }
+.hero-card .row-actions .btn { flex: none; }
+.hero-grid > * { min-width: 0; }
+.feature-grid { padding: 20px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.icon-login { border: 0; cursor: pointer; transition: transform 0.2s var(--ease), box-shadow 0.2s; }
+.icon-login:hover { transform: scale(1.08); box-shadow: 0 6px 16px rgb(0 113 227 / 0.35); }
+.icon-login:active { transform: scale(0.95); }
+.notice form { margin-left: auto; flex: none; }
+.notice { align-items: center; }
+.cta-icon { color: var(--blue); background: color-mix(in srgb, var(--blue) 12%, transparent); }
+@media (max-width: 860px) { .hero-grid { grid-template-columns: 1fr; } .notice { flex-wrap: wrap; } }
