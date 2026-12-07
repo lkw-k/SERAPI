@@ -22,6 +22,9 @@ class Settings:
     global_queue_timeout_s: int = _int("GLOBAL_QUEUE_TIMEOUT_S", 10)
     usage_flush_interval_s: int = _int("USAGE_FLUSH_INTERVAL_S", 2)
     usage_batch_max: int = _int("USAGE_BATCH_MAX", 500)
+    searxng_url: str = os.environ.get("SEARXNG_URL", "").rstrip("/")
+    web_search_results: int = _int("WEB_SEARCH_RESULTS", 5)
+    web_search_timeout_s: int = _int("WEB_SEARCH_TIMEOUT_S", 5)
     cors_origins: tuple[str, ...] = tuple(
         o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()
     )
