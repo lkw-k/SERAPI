@@ -8,6 +8,7 @@ const ERRORS: [number, string, string][] = [
   [400, "invalid_request", "요청 본문이 JSON 객체가 아님"],
   [401, "invalid_api_key", "키가 없거나 틀림"],
   [403, "key_revoked", "폐기된 키"],
+  [400, "web_search_unavailable", "서버에서 웹 검색이 꺼져 있음"],
   [403, "key_disabled", "꺼 둔 키 (키 화면에서 다시 켜기)"],
   [403, "user_blocked", "차단된 계정"],
   [413, "request_too_large", "요청 본문이 너무 큼"],
@@ -61,6 +62,14 @@ export default function DocsPage() {
         <pre className="code">{code.Python}</pre>
         <h2>JavaScript (openai SDK)</h2>
         <pre className="code">{code.JavaScript}</pre>
+
+        <h2>웹 검색 (최신 정보)</h2>
+        <p>
+          본문에 <code>&quot;web_search&quot;: true</code>를 넣으면 게이트웨이가 마지막 질문으로 웹을 검색해 오늘 날짜와
+          결과를 모델에 함께 넘깁니다. 답의 <code>[1]</code> 같은 번호는 출처 번호이고, 출처 목록(제목·URL)은 응답 헤더{" "}
+          <code>X-Serapi-Sources</code>에 base64 JSON으로 옵니다. Python SDK는{" "}
+          <code>extra_body=&#123;&quot;web_search&quot;: True&#125;</code>로 넣으세요.
+        </p>
 
         <h2>제한</h2>
         <ul>
