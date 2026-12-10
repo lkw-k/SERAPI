@@ -49,6 +49,7 @@ services:
       args:
         NEXT_PUBLIC_GATEWAY_URL: ${NEXT_PUBLIC_GATEWAY_URL}
         NEXT_PUBLIC_MODEL_ID: ${NEXT_PUBLIC_MODEL_ID:-gemma-4-26b-a4b-it}
+        NEXT_PUBLIC_EMBED_MODEL_ID: ${NEXT_PUBLIC_EMBED_MODEL_ID:-qwen3-embedding-4b}
         NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-/team-aing/serapi}
     network_mode: host
     env_file: .env
