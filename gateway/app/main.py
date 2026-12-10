@@ -24,6 +24,7 @@ async def lifespan(app: FastAPI):
     # 커넥션 풀은 앱 수명 동안 한 번만 만든다 (spec §8.5, §8.8)
     timeout = httpx.Timeout(settings.upstream_timeout_s, connect=5)
     app.state.http = httpx.AsyncClient(base_url=settings.upstream_base_url, timeout=timeout)
+    app.state.embed_http = httpx.AsyncClient(base_url=settings.embed_base_url, timeout=timeout)
     app.state.pool = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=5)
     app.state.usage = UsageWriter(
         app.state.pool, settings.usage_flush_interval_s, settings.usage_batch_max
@@ -41,6 +42,7 @@ async def lifespan(app: FastAPI):
         await app.state.usage.close()  # 남은 기록 flush 후 풀을 닫는다
         await app.state.pool.close()
         await app.state.http.aclose()
+        await app.state.embed_http.aclose()
 
 
 app = FastAPI(
@@ -73,8 +75,8 @@ async def models(request: Request) -> Response:
     return await proxy.forward_get(request, "/models")
 
 
-@app.post("/v1/chat/completions")
-async def chat_completions(request: Request, key: Annotated[Key, Depends(require_key)]) -> Response:
+def _recorder(request: Request, key: Key):
+    """사용량 기록 콜백 record(status, model, usage) (spec §8.6)"""
     start = time.monotonic()
 
     def record(status: int, model: str | None = None, usage: dict | None = None) -> None:
@@ -92,6 +94,26 @@ async def chat_completions(request: Request, key: Annotated[Key, Depends(require
             )
         )
 
+    return record
+
+
+@app.post("/v1/embeddings")
+async def embeddings(request: Request, key: Annotated[Key, Depends(require_key)]) -> Response:
+    record = _recorder(request, key)
+    release = lambda: None  # noqa: E731
+    try:
+        release = await request.app.state.limiter.acquire(key.id)
+        return await proxy.embeddings(request, record)
+    except APIError as e:
+        record(e.status)
+        raise
+    finally:
+        release()
+
+
+@app.post("/v1/chat/completions")
+async def chat_completions(request: Request, key: Annotated[Key, Depends(require_key)]) -> Response:
+    record = _recorder(request, key)
     handed_off = False  # stream이면 슬롯 반환을 스트림 종료 시점으로 넘긴다
     release = lambda: None  # noqa: E731
     try:

@@ -14,6 +14,7 @@ class Settings:
     upstream_base_url: str = os.environ.get("UPSTREAM_BASE_URL", "http://127.0.0.1:8001/v1")
     upstream_api_key: str = os.environ.get("UPSTREAM_API_KEY", "")
     upstream_timeout_s: int = _int("UPSTREAM_TIMEOUT_S", 300)
+    embed_base_url: str = os.environ.get("EMBED_BASE_URL", "http://127.0.0.1:8081/v1")
     key_cache_ttl_s: int = _int("KEY_CACHE_TTL_S", 60)
     key_cache_max: int = _int("KEY_CACHE_MAX", 10000)
     rate_limit_rpm: int = _int("RATE_LIMIT_RPM", 20)
