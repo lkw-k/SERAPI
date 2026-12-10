@@ -247,6 +247,12 @@ WHERE k.key_hash = $1;
   - 게이트웨이 설정: `UPSTREAM_BASE_URL=http://127.0.0.1:8080/v1`, `UPSTREAM_API_KEY` = `~/llama/api_key` 내용
   - OpenAI 호환 응답 확인: non-stream `usage` 있음, `stream_options.include_usage=true`면 마지막 청크(`choices: []`)에 `usage` 있음
   - `model` 값은 무시한다 (어떤 이름을 보내도 로드된 모델 하나로 응답)
+- **임베딩 (사용자 결정 2026-12-11)**: 같은 llama.cpp로 Qwen3-Embedding-4B를 따로 띄운다 (systemd `qwen-embed.service`)
+  ```bash
+  ./llama-server -m ~/qwen-embed/Qwen3-Embedding-4B-Q8_0.gguf --alias qwen3-embedding-4b \
+    --embedding --pooling last --host 127.0.0.1 --port 8081 --api-key-file ~/llama/api_key -ngl 99 -c 8192
+  ```
+  - 게이트웨이 설정: `EMBED_BASE_URL=http://127.0.0.1:8081/v1` (업스트림 키는 `UPSTREAM_API_KEY`를 같이 쓴다)
 - 아래 vLLM 구성은 원래 계획 (GPU 드라이버·메모리 여건이 되면 교체 가능)
   ```bash
   vllm serve cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit \
@@ -264,6 +270,7 @@ WHERE k.key_hash = $1;
 | `GET /healthz` | 없음 | 없음 | `{"status":"ok","upstream":"ok"\|"down"}` (업스트림 확인 타임아웃 2초, 항상 200) |
 | `GET /v1/models` | Bearer 키 | 없음 | vLLM `/v1/models` 응답 전달 |
 | `POST /v1/chat/completions` | Bearer 키 | 적용 | stream / non-stream 중계 |
+| `POST /v1/embeddings` | Bearer 키 | 적용 | `EMBED_BASE_URL`의 `/embeddings`로 중계 (non-stream만) |
 
 - 요청 본문이 JSON 객체가 아니거나(`NaN`·`Infinity` 포함), `stream`이 있는데 boolean이 아니면 400 `invalid_request`
 - 업스트림의 4xx 응답(잘못된 모델명 등)은 상태 코드·본문을 그대로 전달. 단 401·403은 게이트웨이↔vLLM 설정(`UPSTREAM_API_KEY`) 오류라 502
@@ -283,7 +290,7 @@ WHERE k.key_hash = $1;
   4. `is_blocked` → 403 `user_blocked`
 
 ### 8.4 속도 제한 (단일 인스턴스 기준 인메모리)
-- `POST /v1/chat/completions`에만 적용, 아래 순서로 검사
+- `POST /v1/chat/completions`, `POST /v1/embeddings`에 적용 (한도 공유), 아래 순서로 검사
   1. **키별 동시성**: 진행 중 요청 수 ≥ `KEY_MAX_CONCURRENCY`(기본 2) → 429 `rate_limited` (`Retry-After: 1`)
   2. **키별 토큰 버킷**: 용량 `RATE_LIMIT_RPM`(기본 20), 초당 `RATE_LIMIT_RPM/60`개 보충, 요청당 1개 소비
      - 토큰 < 1 → 429 `rate_limited`, `Retry-After = ceil((1 - 토큰) / 초당보충)` 초
@@ -329,7 +336,7 @@ WHERE k.key_hash = $1;
 - 요청이 끝나면 `asyncio.Queue`에 기록 → 백그라운드 작업이 `USAGE_FLUSH_INTERVAL_S`(기본 2초)마다 또는 `USAGE_BATCH_MAX`(기본 500)개가 차면 배치 저장
   - `usage_logs` 다중 INSERT (`executemany` / `copy_records_to_table`)
   - `api_keys.last_used_at = now()` 갱신 (배치 안 키 ID 집합에 대해 한 번)
-- 기록 대상: 인증을 통과한 `POST /v1/chat/completions` 요청 (429·503 포함, 401은 키를 알 수 없으므로 제외)
+- 기록 대상: 인증을 통과한 `POST /v1/chat/completions`·`POST /v1/embeddings` 요청 (임베딩은 `completion_tokens` 없음) (429·503 포함, 401은 키를 알 수 없으므로 제외)
 - 기록 시점: non-stream은 응답 직후, stream은 스트림이 끝나거나 끊긴 뒤 (토큰 수는 업스트림 `usage`, 끊김은 499)
 - 큐 최대 10000개 — 가득 차면(DB 장애가 길 때) 새 기록을 버린다 (메모리 보호)
 - 앱 종료 시 큐에 남은 기록을 flush
@@ -383,6 +390,7 @@ WHERE k.key_hash = $1;
 | `MAX_KEYS_PER_USER` | web | `3` | 1인당 활성 키 수 |
 | `NEXT_PUBLIC_GATEWAY_URL` | web | — | `/docs`에 표시할 base_url (예: `https://<GSMSV 도메인>/v1`) |
 | `NEXT_PUBLIC_MODEL_ID` | web | `gemma-4-26b-a4b-it` | `/docs`에 표시할 모델 이름 |
+| `NEXT_PUBLIC_EMBED_MODEL_ID` | web | `qwen3-embedding-4b` | `/keys` 임베딩 예제에 표시할 모델 이름 |
 | `ADMIN_PASSWORD` | web | — | `/admin` 비밀번호 (비어 있으면 `/admin` 비활성). 코드·저장소에 넣지 않는다 |
 | `ADMIN_LOGIN_MAX_FAILS` | web | `10` | 잠그기 전 허용 실패 횟수 |
 | `KEY_PASSWORD_MIN` | web | `8` | 키 비밀번호 최소 길이 (§4.1) |
@@ -392,6 +400,7 @@ WHERE k.key_hash = $1;
 | `UPSTREAM_BASE_URL` | gateway | `http://127.0.0.1:8001/v1` | vLLM 주소 |
 | `UPSTREAM_API_KEY` | gateway | (없음) | vLLM `--api-key`를 쓸 때 |
 | `UPSTREAM_TIMEOUT_S` | gateway | `300` | 업스트림 읽기 타임아웃 |
+| `EMBED_BASE_URL` | gateway | `http://127.0.0.1:8081/v1` | 임베딩 서버 주소 (§8.1) |
 | `KEY_CACHE_TTL_S` | gateway | `60` | 키 캐시 TTL |
 | `KEY_CACHE_MAX` | gateway | `10000` | 키 캐시 최대 항목 |
 | `RATE_LIMIT_RPM` | gateway | `20` | 키당 분당 요청 |

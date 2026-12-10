@@ -94,16 +94,46 @@ def _reject_constant(name: str):
 Recorder = Callable[..., None]
 
 
-async def chat_completions(
-    request: Request, record: Recorder, release: Callable[[], None] = lambda: None
-) -> Response:
-    """stream 응답이면 release는 스트림이 끝난 뒤 여기서 호출한다 (non-stream은 호출한 쪽 책임)"""
+async def _json_body(request: Request) -> dict:
     try:
         body = json.loads(await _read_body(request), parse_constant=_reject_constant)
     except (ValueError, RecursionError):
         body = None
     if not isinstance(body, dict):
         raise APIError(400, "invalid_request", "Request body must be a JSON object.")
+    return body
+
+
+def _usage(r: httpx.Response) -> dict | None:
+    try:
+        return json.loads(r.content).get("usage")
+    except (ValueError, AttributeError):
+        return None
+
+
+async def embeddings(request: Request, record: Recorder) -> Response:
+    """임베딩 서버로 non-stream 중계 (spec §8.2)"""
+    body = await _json_body(request)
+    model = body.get("model") if isinstance(body.get("model"), str) else None
+    try:
+        r = await request.app.state.embed_http.post(
+            "/embeddings", json=body, headers=upstream_headers()
+        )
+    except httpx.HTTPError as e:
+        raise upstream_unavailable() from e
+    if not _is_ok(r):
+        resp = _passthrough_error(r)
+        record(resp.status_code, model)
+        return resp
+    record(r.status_code, model, _usage(r))
+    return Response(r.content, r.status_code, media_type="application/json")
+
+
+async def chat_completions(
+    request: Request, record: Recorder, release: Callable[[], None] = lambda: None
+) -> Response:
+    """stream 응답이면 release는 스트림이 끝난 뒤 여기서 호출한다 (non-stream은 호출한 쪽 책임)"""
+    body = await _json_body(request)
     if not isinstance(body.get("stream", False), bool):
         raise APIError(400, "invalid_request", "'stream' must be a boolean.")
 
@@ -122,11 +152,7 @@ async def chat_completions(
             resp = _passthrough_error(r)
             record(resp.status_code, model)
             return resp
-        try:
-            usage = json.loads(r.content).get("usage")
-        except (ValueError, AttributeError):
-            usage = None
-        record(r.status_code, model, usage)
+        record(r.status_code, model, _usage(r))
         return Response(r.content, r.status_code, media_type="application/json", headers=extra)
 
     opts = body.get("stream_options")

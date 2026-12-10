@@ -31,6 +31,14 @@ COMPLETION = {
 }
 
 
+EMBEDDING = {
+    "object": "list",
+    "model": "e",
+    "data": [{"object": "embedding", "index": 0, "embedding": [0.1, 0.2]}],
+    "usage": {"prompt_tokens": 2, "total_tokens": 2},
+}
+
+
 def _chunk(choices, usage=None):
     c = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "m"}
     c["choices"] = choices
@@ -87,6 +95,9 @@ class Upstream:
                 {"title": f"T{i}", "url": f"https://e.com/{i}", "content": "c"} for i in range(9)
             ]
             return httpx.Response(200, json={"results": [{"url": "javascript:x"}, *results]})
+        if req.url.path == "/v1/embeddings":
+            self.last_body = json.loads(req.content)
+            return httpx.Response(200, json=EMBEDDING)
         if req.url.path == "/v1/models":
             return httpx.Response(200, json={"object": "list", "data": [{"id": "m"}]})
         self.last_body = json.loads(req.content)
@@ -116,6 +127,9 @@ def upstream(monkeypatch):
 
     app.state.limiter = Limiter(1000, 100, 100, 1)
     app.state.http = httpx.AsyncClient(base_url="http://vllm/v1", transport=httpx.MockTransport(up))
+    app.state.embed_http = httpx.AsyncClient(
+        base_url="http://embed/v1", transport=httpx.MockTransport(up)
+    )
     return up
 
 
@@ -550,3 +564,21 @@ def test_reader_checks_connected_ip():
     assert not reader._connected_public(resp("10.0.0.187"))  # DNS rebinding으로 내부에 붙은 경우
     assert not reader._connected_public(resp("127.0.0.1"))
     assert reader._connected_public(resp("93.184.216.34"))
+
+
+async def test_embeddings_sdk_and_usage(upstream):
+    r = await _sdk().embeddings.create(model="e", input="안녕", encoding_format="float")
+    assert r.data[0].embedding == [0.1, 0.2]
+    assert upstream.last_body == {"model": "e", "input": "안녕", "encoding_format": "float"}
+    (rec,) = upstream.records
+    assert (rec.key_id, rec.status, rec.model, rec.prompt_tokens) == (1, 200, "e", 2)
+
+
+async def test_embeddings_errors(upstream):
+    async with _client() as c:
+        assert (await c.post("/v1/embeddings", json={"input": "x"})).status_code == 401
+    upstream.mode = "down"
+    async with _client(GOOD) as c:
+        r = await c.post("/v1/embeddings", json={"model": "e", "input": "x"})
+    assert r.status_code == 502 and r.json()["error"]["code"] == "upstream_unavailable"
+    assert [rec.status for rec in upstream.records] == [502]

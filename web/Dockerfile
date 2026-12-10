@@ -12,6 +12,7 @@ COPY . .
 # NEXT_PUBLIC_* 값은 빌드 시점에 번들에 들어간다
 ARG NEXT_PUBLIC_GATEWAY_URL
 ARG NEXT_PUBLIC_MODEL_ID=gemma-4-26b-a4b-it
+ARG NEXT_PUBLIC_EMBED_MODEL_ID=qwen3-embedding-4b
 ARG NEXT_PUBLIC_BASE_PATH=/team-aing/serapi
 RUN npm run build
 

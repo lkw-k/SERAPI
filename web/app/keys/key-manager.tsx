@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { BASE } from "@/lib/base";
-import { keyClipboard, snippets } from "@/lib/snippets";
+import { embedSnippets, keyClipboard, snippets } from "@/lib/snippets";
 import { KEY_STORE } from "../chat/chat";
 import { Check, Copy, KeyRound, Lock, Plus, Shield, Trash, X } from "../_ui/icons";
 
@@ -42,6 +42,7 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [lang, setLang] = useState<Lang>("cURL");
+  const [embed, setEmbed] = useState(false);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
 
   const seq = useRef(0); // 같은 문구가 연달아 와도 토스트 애니메이션을 다시 돌리기 위한 key
@@ -156,14 +157,14 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
 
   const q = query.trim().toLowerCase();
   const shown = q ? keys.filter((k) => k.name.toLowerCase().includes(q) || k.prefix.includes(q)) : keys;
-  const code = snippets(issued?.key)[lang];
+  const code = (embed ? embedSnippets : snippets)(issued?.key)[lang];
 
   return (
     <main className="page">
       <div className="page-head">
         <div>
           <h1>API 키 발급 및 관리</h1>
-          <p>학교 서버 Gemma 4 모델을 호출할 키를 만들고 코드에 연결하세요.</p>
+          <p>학교 서버 Gemma 4 모델과 Qwen3 임베딩 모델을 호출할 키를 만들고 코드에 연결하세요.</p>
         </div>
         <button className="btn btn-primary" onClick={openCreate}>
           <Plus />새 API 키 만들기
@@ -319,6 +320,13 @@ export default function KeyManager({ keys }: { keys: Key[] }) {
             </p>
           </div>
           <div className="code-tools">
+            <div className="seg" role="group" aria-label="모델">
+              {(["채팅", "임베딩"] as const).map((m, i) => (
+                <button key={m} aria-pressed={embed === (i === 1)} onClick={() => setEmbed(i === 1)}>
+                  {m}
+                </button>
+              ))}
+            </div>
             <div className="seg" role="group" aria-label="언어">
               {(Object.keys(snippets()) as Lang[]).map((l) => (
                 <button key={l} aria-pressed={l === lang} onClick={() => setLang(l)}>
